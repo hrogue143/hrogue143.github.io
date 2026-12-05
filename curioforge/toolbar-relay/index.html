@@ -58,6 +58,10 @@
   <section class="board" id="board" aria-label="Toolbar game">
     <header class="board-head">
       <div class="program-heading"><span id="boardBadge" class="app-chip" aria-hidden="true"></span><div><h2 id="boardName">Toolbar workspace</h2><span id="preset"></span></div></div>
+      <div class="feedback" id="feedback" role="status" aria-live="polite" aria-atomic="true">
+        <span class="feedback-icon" aria-hidden="true"><svg class="ic"><use href="#i-pointer"/></svg></span>
+        <span id="feedbackText">Choose a program to begin.</span>
+      </div>
       <div class="board-tools">
         <div class="meter"><small>Placed</small><strong><span id="placed">0</span><span class="denom"> / <span id="total">0</span></span></strong></div>
         <div class="meter clock" id="clockBox"><small id="clockLabel">Time left</small><strong id="clock">—</strong></div>
@@ -66,16 +70,19 @@
     </header>
     <div class="arena" id="arena" aria-label="Scattered tools and toolbar">
       <i class="registration tl" aria-hidden="true"></i><i class="registration tr" aria-hidden="true"></i><i class="registration bl" aria-hidden="true"></i><i class="registration br" aria-hidden="true"></i>
+      <div id="countLane" class="count-lane" aria-hidden="true">
+        <div id="countLayer" class="count-cue" hidden><span id="countWord" class="count-word">3</span><span id="countTag" class="count-caption">Study</span></div>
+      </div>
       <div id="dock" class="dock"><div class="dock-grip" aria-hidden="true"><svg><use href="#i-fold"/></svg></div><div id="slots" class="slots" role="group" aria-label="Toolbar slots"></div><div id="swatches" class="dock-foot" aria-hidden="true"></div></div>
       <div id="blocks" class="blocks" role="group" aria-label="Available tools"></div>
     </div>
-    <div class="board-foot"><div class="feedback" id="feedback" role="status" aria-live="polite"><span class="feedback-icon"><svg class="ic" aria-hidden="true"><use href="#i-pointer"/></svg></span><span id="feedbackText">Choose a program to begin.</span></div>
+    <section class="inspector" aria-labelledby="focusTitle">
+      <div class="inspector-label"><svg class="ic" aria-hidden="true"><use href="#i-focus"/></svg><h2 id="focusTitle">Tool focus</h2></div>
+      <div id="focusBody" class="focus-body"></div>
       <div class="board-actions"><button id="pause" type="button" class="mini-button" aria-label="Pause round" title="Pause round"><svg class="ic" aria-hidden="true"><use href="#i-pause"/></svg></button><button id="restart" type="button" class="mini-button" aria-label="Restart round" title="Restart round"><svg class="ic" aria-hidden="true"><use href="#i-restart"/></svg></button></div>
-    </div>
-    <section class="inspector" aria-labelledby="focusTitle"><div class="inspector-label"><svg class="ic" aria-hidden="true"><use href="#i-focus"/></svg><h2 id="focusTitle">Tool focus</h2></div><div id="focusBody" class="focus-body"></div></section>
+    </section>
   </section>
 </main>
-<div class="count-layer" id="countLayer" hidden aria-hidden="true"><div class="count-inner"><div class="count-word" id="countWord">3</div><span id="countTag">Get ready</span></div></div>
 <div id="announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 <dialog id="dialog" class="dialog" aria-labelledby="dialogTitle"><div id="dialogContent"></div></dialog>
 <script src="decks.js"></script>

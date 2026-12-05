@@ -8,6 +8,7 @@ const MODES = {
   hard: {name:'Hard', seconds:45, label:'0:45', bars:3}
 };
 const PROGRAMS = ['photoshop', 'illustrator', 'indesign', 'premiere'];
+const COUNT_BEAT_MS = 1000;
 const modeLabel = id => MODES[id].name + ' · ' + MODES[id].label;
 const storage = {
   get(key, fallback) { try { const value = localStorage.getItem('curioforge.relay.' + key); return value === null ? fallback : JSON.parse(value); } catch { return fallback; } },
@@ -106,7 +107,7 @@ function hold(reason,on) {
       for (const a of anims) if (a.playState==='paused') a.play();
     }
   }
-  if (holds.size) $('countLayer').hidden=true;
+  arena.toggleAttribute('data-held',holds.size>0);
 }
 function phase(name) {
   round.phase=name; round.since=now();
@@ -195,11 +196,14 @@ function layoutTiles() {
   const width=arena.clientWidth,height=arena.clientHeight;
   if(!width || !height) return;
   const dockW=dock.offsetWidth, outer=width<430?7:15, inner=width<430?9:18;
-  const lane=(width-dockW)/2-outer-inner, top=width<430?18:23, usableHeight=height-2*top;
+  const lane=(width-dockW)/2-outer-inner, marginY=width<430?18:23;
+  const cue=$('countLane');
+  const leftTop=Math.max(marginY,cue.offsetTop+cue.offsetHeight+8);
   const bank=round.bankOrder, leftN=Math.ceil(bank.length/2);
   for(let side=0;side<2;side++) {
     const ids=side?bank.slice(leftN):bank.slice(0,leftN);
     if (!ids.length) continue;
+    const top=side===0?leftTop:marginY, usableHeight=height-top-marginY;
     const nCols=clamp(Math.round(Math.sqrt(ids.length*lane/usableHeight)),1,Math.min(4,ids.length));
     const nRows=Math.ceil(ids.length/nCols);
     const cw=lane/nCols, ch=usableHeight/nRows;
@@ -225,18 +229,18 @@ function startRound(app,mode,reviewIds=null,originMode=mode) {
     bankOrder:shuffle([...active]),slotEls:new Map(),tileEls:new Map(),landings:new Map(),seeds:new Map(),
     placed:new Set(),hinted:new Set(),mistakes:new Set(),hints:3,charge:0,attempts:0,
     selected:null,focusId:null,phase:'show',since:now(),holdAt:now(),lastCount:'',warned:false,endedAt:0,reason:''};
-  phase('show');$('countLayer').hidden=true;makeBoard();
-  feedback(round.review?'Study the open positions. Familiar tools will stay in place.':'Study the toolbar before the scramble.','study');
+  phase('show');arena.removeAttribute('data-held');$('countLayer').hidden=true;makeBoard();
+  const study=round.review?'Study the review tools. The other tools stay in place.':'Study the tool positions.';
+  feedback(study+' At GO, drag a tool to its slot or tap the tool, then its slot.','study');
+  if(window.scrollY>0) window.scrollTo(0,0);
   animate(dock,[{opacity:.35,transform:'translate(-50%,-50%) translateY(-12px)'},{opacity:1,transform:'translate(-50%,-50%)'}],{duration:280,easing:'ease-out'});
   if(document.hidden) hold('hidden',true);
 }
-function shake() {
-  phase('shake');
-  const p='translate(-50%,-50%)';
-  animate(dock,[{transform:p},{transform:p+' translateX(-3px) rotate(-1deg)'},{transform:p+' translateX(3px) rotate(.8deg)'},{transform:p}],{duration:145,iterations:3});
-}
 function scatter() {
-  phase('scatter');layoutTiles();
+  phase('scatter');
+  showCount('1','Scramble');
+  feedback('Watch the tools scatter. Start placing them at GO!','study');
+  layoutTiles();
   const a=arena.getBoundingClientRect(), width=arena.clientWidth,height=arena.clientHeight;
   round.bankOrder.forEach((id,i)=>{
     const t=toolBy(id),target=round.landings.get(id),slot=round.slotEls.get(id),origin=slot.getBoundingClientRect();
@@ -247,23 +251,24 @@ function scatter() {
     const tx=(x,y,r,scale)=>`translate(-50%,-50%) translate(${x-target.x}px,${y-target.y}px) rotate(${r}deg) scale(${scale})`;
     setSlot(t,'empty');
     const tile=round.tileEls.get(id);tile.classList.add('show');
-    animate(tile,[{transform:tx(sx,sy,0,.44),offset:0},{transform:tx(sx+side*26,sy-9,-side*10,.8),offset:.15},{transform:tx(midX,midY,side*33,1),offset:.52},{transform:tx(target.x+side*5,target.y-4,target.r-3,1.03),offset:.87},{transform:tx(target.x,target.y,target.r,1),offset:1}],{duration:940+(i%5)*25,easing:'cubic-bezier(.23,.64,.29,1)'});
+    animate(tile,[{transform:tx(sx,sy,0,.44),offset:0},{transform:tx(sx+side*7,sy-20,-side*10,.82),offset:.15},{transform:tx(midX,midY,side*33,1),offset:.52},{transform:tx(target.x+side*5,target.y-4,target.r-3,1.03),offset:.87},{transform:tx(target.x,target.y,target.r,1),offset:1}],{duration:800+(i%5)*20,easing:'cubic-bezier(.23,.64,.29,1)'});
   });
-  feedback('Tools are scrambling…');
 }
 function showCount(word,caption) {
+  $('countLayer').hidden=false;
   if(round.lastCount!==word) {
     round.lastCount=word;$('countWord').textContent=word;$('countTag').textContent=caption;
     animate($('countWord'),[{transform:'scale(1.18)'},{transform:'scale(1)'}],{duration:220,easing:'ease-out'});
     if(word!=='GO!') beep('count');
     say(word==='GO!'?'Go! Begin placing tools.':word);
   }
-  $('countLayer').hidden=holds.size>0;
 }
 function beginPlay() {
+  // Settle every tool at its destination before opening input.
+  stopAnimations();
   phase('playing');
   for(const [id,el] of round.tileEls) {el.disabled=false;round.slotEls.get(id).disabled=false;}
-  setBankFocus(round.bankOrder[0]);updateCharges();drawClock(0);showCount('GO!','Start placing');beep('go');
+  setBankFocus(round.bankOrder[0]);updateCharges();drawClock(0);showCount('GO!','Place tools');beep('go');
   feedback('Drag a tool to its slot, or tap a tool and then a slot.');
 }
 function drawClock(ms) {
@@ -280,10 +285,16 @@ function tick() {
   if(round && !holds.size) {
     const age=currentAge();
     switch(round.phase) {
-      case 'show': if(age>=(round.mode==='untimed'?4800:3000)) shake();break;
-      case 'shake': if(age>=(reduced()?90:435)) scatter();break;
-      case 'scatter': if(age>=(reduced()?130:1100)) {phase('count');showCount('3','Get ready');feedback('Get ready to rebuild.');}break;
-      case 'count': if(age>=3000) beginPlay();else showCount(String(3-Math.floor(age/1000)),'Get ready');break;
+      case 'show':
+        if(age>=(round.mode==='untimed'?4800:3000)) {phase('count');showCount('3','Study');}
+        break;
+      case 'count':
+        if(age>=2*COUNT_BEAT_MS) scatter();
+        else if(age>=COUNT_BEAT_MS) showCount('2','Study');
+        break;
+      case 'scatter':
+        if(age>=COUNT_BEAT_MS) beginPlay();
+        break;
       case 'playing':
         if(age>640) $('countLayer').hidden=true;
         if(drag?.ghost) scrollDuringDrag();
@@ -552,7 +563,7 @@ function showGuide(fromPicker=false) {
   const s=round;
   const sources=s?s.pack.sources.map(src=>'<li><a target="_blank" rel="noopener noreferrer" href="'+escapeText(src.url)+'">'+escapeText(src.title)+'</a></li>').join(''):'';
   const about=s?'<details><summary>About this toolbar</summary><p>'+escapeText(s.pack.note)+'</p><p>Each slot represents one visible tool group. A small corner triangle marks a group with more tools in the Adobe application.</p><ul>'+sources+'</ul></details>':'';
-  const content='<ol class="guide-steps"><li><span><strong>Study the toolbar.</strong> Choose a program and watch the tools in their original positions. The clock starts at GO.</span></li><li><span><strong>Rebuild it.</strong> Drag a tool to its original slot, or tap the tool and then the slot. Tool focus shows its name, shortcut, and use.</span></li><li><span><strong>Use a hint.</strong> The Hint button in the toolbar header highlights a tool’s slot. You start with three hints. For every three unhinted placements, you earn one back if there’s room.</span></li></ol><details><summary>Keyboard controls</summary><p>Tab to a tool. Browse tools with the arrow keys. Press Enter or Space to select one, use the arrows to reach a slot, and press Enter or Space to place it. Escape returns to the tools. H uses a hint. P pauses.</p></details>'+about+'<div class="modal-buttons">'+action('close',fromPicker?'Back to programs':'Back to game',true,true)+'</div>';
+  const content='<ol class="guide-steps"><li><span><strong>Study the toolbar.</strong> Read the instructions in the game header. During 3 and 2, study the tools in their slots. They jump and scatter on 1. When GO appears, the clock starts and you can place tools immediately.</span></li><li><span><strong>Rebuild it.</strong> Drag a tool to its original slot, or tap the tool and then the slot. Tool focus shows its name, shortcut, and use.</span></li><li><span><strong>Use a hint.</strong> The Hint button in the toolbar header highlights a tool’s slot. You start with three hints. For every three unhinted placements, you earn one back if there’s room.</span></li></ol><details><summary>Keyboard controls</summary><p>Tab to a tool. Browse tools with the arrow keys. Press Enter or Space to select one, use the arrows to reach a slot, and press Enter or Space to place it. Escape returns to the tools. H uses a hint. P pauses.</p></details>'+about+'<div class="modal-buttons">'+action('close',fromPicker?'Back to programs':'Back to game',true,true)+'</div>';
   openDialog('guide',wrap('How to play',content));
 }
 function showPicker() {
