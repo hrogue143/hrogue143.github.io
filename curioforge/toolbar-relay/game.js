@@ -1,0 +1,671 @@
+'use strict';
+(() => {
+const $ = id => document.getElementById(id);
+const MODES = {
+  untimed: {name:'Untimed', seconds:0, label:'No limit', bars:0},
+  easy: {name:'Easy', seconds:150, label:'2:30', bars:1},
+  medium: {name:'Medium', seconds:90, label:'1:30', bars:2},
+  hard: {name:'Hard', seconds:45, label:'0:45', bars:3}
+};
+const PROGRAMS = ['photoshop', 'illustrator', 'indesign', 'premiere'];
+const modeLabel = id => MODES[id].name + ' · ' + MODES[id].label;
+const storage = {
+  get(key, fallback) { try { const value = localStorage.getItem('curioforge.relay.' + key); return value === null ? fallback : JSON.parse(value); } catch { return fallback; } },
+  set(key, value) { try { localStorage.setItem('curioforge.relay.' + key, JSON.stringify(value)); return true; } catch { return false; } }
+};
+let soundOn = storage.get('sound', false) === true;
+let motionSetting = storage.get('reducedMotion', null);
+const systemMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const reduced = () => motionSetting === null ? systemMotion.matches : motionSetting;
+let audio = null;
+let preferredMode = storage.get('difficulty', 'easy');
+if (!Object.hasOwn(MODES, preferredMode)) preferredMode = 'easy';
+let returnToPicker = false;
+let round, dialogKind = '', pendingChange = null, drag = null, mutedClick = null;
+let anims = new Set();
+let lastClock = '', lastCharge = '', lastAnnouncement = 0;
+const holds = new Set();
+const arena = $('arena'), dock = $('dock'), blocks = $('blocks'), slots = $('slots'), modal = $('dialog');
+const icon = id => `<svg class="ic" aria-hidden="true"><use href="#i-${id}"/></svg>`;
+const escapeText = text => String(text).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const glyph = tool => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${tool.svg}</svg>`;
+const timeText = seconds => Math.floor(seconds/60) + ':' + String(seconds%60).padStart(2,'0');
+const clamp = (value,min,max) => Math.max(min,Math.min(max,value));
+const now = () => performance.now();
+const currentAge = () => Math.max(0,(holds.size ? round.holdAt : now()) - round.since);
+const coords = tool => {
+  const row = Math.floor(tool.slot / round.pack.cols) + 1;
+  return round.pack.cols === 1 ? 'row ' + row : 'row ' + row + ', ' + (tool.slot % 2 ? 'right' : 'left');
+};
+const toolBy = id => round.byId.get(id);
+const activeTool = id => id && round.active.has(id) && !round.placed.has(id);
+const remaining = () => round.bankOrder.filter(activeTool);
+const shuffle = array => {
+  for (let i = array.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random()*(i+1));
+    [array[i],array[j]] = [array[j],array[i]];
+  }
+  return array;
+};
+function beep(type) {
+  if (!soundOn) return;
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return;
+  try {
+    if (!audio) audio = new Ctx();
+    if (audio.state === 'suspended') {
+      if (!navigator.userActivation?.hasBeenActive) return;
+      audio.resume().catch(()=>{});
+    }
+    if (audio.state !== 'running') return;
+    const tones = {count:[390], go:[530,790], good:[520,710], wrong:[200], hint:[590], end:[560,710,840], low:[310]};
+    const at = audio.currentTime;
+    for (const [i,freq] of (tones[type] || []).entries()) {
+      const o = audio.createOscillator(), a = audio.createGain();
+      const start = at + i*.075;
+      o.type = 'sine'; o.frequency.value = freq;
+      a.gain.setValueAtTime(.0001,start); a.gain.exponentialRampToValueAtTime(.06,start+.009);
+      a.gain.exponentialRampToValueAtTime(.0001,start+.10);
+      o.connect(a); a.connect(audio.destination); o.start(start); o.stop(start+.11);
+    }
+  } catch { /* Audio is optional. */ }
+}
+
+function say(message) {
+  const n = ++lastAnnouncement;
+  $('announcer').textContent = '';
+  setTimeout(()=>{ if (n===lastAnnouncement) $('announcer').textContent=message; },20);
+}
+function feedback(message,kind='neutral') {
+  const icons = {neutral:'pointer',right:'check',wrong:'close',hint:'light',study:'book',end:'flag'};
+  $('feedback').dataset.kind=kind;
+  $('feedback').querySelector('.feedback-icon').innerHTML=icon(icons[kind]);
+  $('feedbackText').textContent=message;
+}
+function animate(element, frames, options) {
+  if (reduced() || typeof element.animate!=='function') return;
+  const anim=element.animate(frames,options); anims.add(anim);
+  if(holds.size) anim.pause();
+  anim.onfinish=anim.oncancel=()=>anims.delete(anim);
+  return anim;
+}
+function stopAnimations() {
+  for (const a of anims) a.cancel();
+  anims.clear();
+}
+function hold(reason,on) {
+  if (!round) return;
+  if (on) {
+    if (holds.has(reason)) return;
+    if (!holds.size) { round.holdAt=now(); for (const a of anims) a.pause(); }
+    holds.add(reason);
+  } else {
+    if (!holds.delete(reason)) return;
+    if (!holds.size) {
+      round.since+=now()-round.holdAt;
+      for (const a of anims) if (a.playState==='paused') a.play();
+    }
+  }
+  if (holds.size) $('countLayer').hidden=true;
+}
+function phase(name) {
+  round.phase=name; round.since=now();
+  if (holds.size) round.holdAt=round.since;
+  arena.dataset.phase=name;
+}
+function updateCharges() {
+  const s=round, alreadyHinted=s.selected && s.hinted.has(s.selected);
+  const signature=[s.hints,s.charge,s.phase,!!alreadyHinted].join('/');
+  if(signature===lastCharge)return;
+  lastCharge=signature;
+  const button=$('hint'), untilNext=3-s.charge;
+  button.disabled=s.phase!=='playing' || (s.hints===0 && !alreadyHinted);
+  $('hintCount').textContent=s.hints;
+  const label='Use a hint, '+s.hints+' of 3 available';
+  button.setAttribute('aria-label',label);
+  button.title=label+'. '+untilNext+' more unhinted '+(untilNext===1?'placement earns':'placements earn')+' a hint.';
+}
+function drawFocus(tool) {
+  const b=$('focusBody');
+  if (!tool) { b.innerHTML='<p class="focus-placeholder">Select a tool to see its name, shortcut, and use.</p>'; return; }
+  b.innerHTML=`<div class="focus-chosen"><span class="tool-sample">${glyph(tool)}</span><strong>${escapeText(tool.name)}</strong>${tool.key?'<kbd>'+escapeText(tool.key)+'</kbd>':''}</div><p class="focus-example">${escapeText(tool.use)}</p>`;
+}
+function slotLabel(tool, face) {
+  const position=coords(tool);
+  return face==='empty' ? 'Empty slot, '+position : tool.name+', '+position+(face==='locked'?', correctly placed':face==='prefilled'?', already in place':'');
+}
+function setSlot(tool, face) {
+  const el=round.slotEls.get(tool.id);
+  el.className='slot '+(face==='empty'?'empty':'filled '+face);
+  el.classList.toggle('has-flyout',!!tool.flyout);
+  el.classList.toggle('section-start',!!tool.sectionStart);
+  el.dataset.face=face;
+  el.innerHTML=face==='empty' ? '<span aria-hidden="true">'+String(tool.slot+1).padStart(2,'0')+'</span>' : glyph(tool);
+  el.setAttribute('aria-label',slotLabel(tool,face));
+  el.disabled=face!=='empty' || round.phase!=='playing';
+  el.tabIndex=-1;
+}
+function setBankFocus(id,focus=false) {
+  if (!id || !activeTool(id)) return;
+  for(const [k,el] of round.tileEls) el.tabIndex=k===id && round.phase==='playing'?0:-1;
+  if(focus) focusTool(round.tileEls.get(id));
+}
+function footerFor(app) {
+  const dots='<span class="edit-dots">•••</span>';
+  const swatches='<span class="ink-pair"><i class="back-ink"></i><i class="front-ink"></i></span>';
+  const modes='<span class="display-icon"><i></i></span>';
+  if (app==='premiere') return '';
+  if (app==='photoshop') return dots+swatches+'<span class="mask-icon"></span>'+modes;
+  if (app==='indesign') return swatches+'<span class="type-format">▣ &nbsp; T</span>'+modes;
+  return swatches+'<span class="paint-types"><i></i><i></i><i></i></span>'+modes+dots;
+}
+function makeBoard() {
+  const s=round, pack=s.pack, nSlots=Math.max(...pack.tools.map(t=>t.slot))+1;
+  document.body.dataset.state='play';
+  document.body.dataset.app=s.app;
+  arena.style.setProperty('--rows',Math.ceil(nSlots/pack.cols));
+  arena.style.setProperty('--cols',pack.cols);
+  $('swatches').innerHTML=footerFor(s.app);
+
+  const atSlot=new Map(pack.tools.map(t=>[t.slot,t]));
+  slots.replaceChildren();blocks.replaceChildren();
+  for(let n=0;n<nSlots;n++) {
+    const tool=atSlot.get(n);
+    if (!tool){const gap=document.createElement('span');gap.setAttribute('aria-hidden','true');slots.append(gap);continue;}
+    const el=document.createElement('button');el.type='button';el.dataset.id=tool.id;slots.append(el);s.slotEls.set(tool.id,el);
+    setSlot(tool,s.active.has(tool.id)?'study':'prefilled');
+  }
+  s.bankOrder.forEach(id=>{
+    const t=toolBy(id),el=document.createElement('button');
+    el.type='button';el.className='tile';el.dataset.id=id;el.tabIndex=-1;el.disabled=true;
+    el.setAttribute('aria-label',t.name);el.title=t.name;el.innerHTML=glyph(t);
+    s.seeds.set(id,{x:Math.random()*2-1,y:Math.random()*2-1,tilt:Math.random()*17-8.5});
+    s.tileEls.set(id,el);blocks.append(el);
+  });
+  $('boardName').textContent=pack.name;
+  $('preset').textContent=pack.preset+' · '+(s.review?'Targeted practice':MODES[s.mode].name);
+  $('boardBadge').dataset.app=s.app;
+  $('boardBadge').textContent=pack.badge;
+  $('total').textContent=s.active.size; $('placed').textContent='0';
+  $('pause').innerHTML=icon('pause');$('pause').title='Pause round';$('pause').setAttribute('aria-label','Pause round');
+  layoutTiles();drawFocus(null);updateCharges();drawClock(0);
+}
+function layoutTiles() {
+  if(!round) return;
+  const width=arena.clientWidth,height=arena.clientHeight;
+  if(!width || !height) return;
+  const dockW=dock.offsetWidth, outer=width<430?7:15, inner=width<430?9:18;
+  const lane=(width-dockW)/2-outer-inner, top=width<430?18:23, usableHeight=height-2*top;
+  const bank=round.bankOrder, leftN=Math.ceil(bank.length/2);
+  for(let side=0;side<2;side++) {
+    const ids=side?bank.slice(leftN):bank.slice(0,leftN);
+    if (!ids.length) continue;
+    const nCols=clamp(Math.round(Math.sqrt(ids.length*lane/usableHeight)),1,Math.min(4,ids.length));
+    const nRows=Math.ceil(ids.length/nCols);
+    const cw=lane/nCols, ch=usableHeight/nRows;
+    const size=Math.max(23,Math.min(width>1050?65:width<430?48:56,cw*.81,ch*.80));
+    const left=side?(width+dockW)/2+inner:outer;
+    ids.forEach((id,i)=>{
+      const row=Math.floor(i/nCols), col=i%nCols, onRow=Math.min(nCols,ids.length-row*nCols);
+      const seed=round.seeds.get(id);
+      const x=left+(col+.5+(nCols-onRow)/2)*cw+seed.x*Math.max(0,(cw-size*1.18)/2)*.78;
+      const y=top+(row+.5)*ch+seed.y*Math.max(0,(ch-size*1.18)/2)*.83;
+      const el=round.tileEls.get(id);
+      el.style.setProperty('--x',x+'px');el.style.setProperty('--y',y+'px');el.style.setProperty('--size',size+'px');
+      el.style.setProperty('--r',seed.tilt+'deg');round.landings.set(id,{x,y,size,r:seed.tilt});
+    });
+  }
+}
+function startRound(app,mode,reviewIds=null,originMode=mode) {
+  cancelDrag();
+  if(modal.open) dismissDialog();
+  stopAnimations();holds.clear();lastClock='';lastCharge='';
+  const pack=TOOLBARS[app], active=new Set(reviewIds || pack.tools.map(t=>t.id));
+  round={app,mode,originMode,pack,active,review:!!reviewIds,byId:new Map(pack.tools.map(t=>[t.id,t])),
+    bankOrder:shuffle([...active]),slotEls:new Map(),tileEls:new Map(),landings:new Map(),seeds:new Map(),
+    placed:new Set(),hinted:new Set(),mistakes:new Set(),hints:3,charge:0,attempts:0,
+    selected:null,focusId:null,phase:'show',since:now(),holdAt:now(),lastCount:'',warned:false,endedAt:0,reason:''};
+  phase('show');$('countLayer').hidden=true;makeBoard();
+  feedback(round.review?'Study the open positions. Familiar tools will stay in place.':'Study the toolbar before the scramble.','study');
+  animate(dock,[{opacity:.35,transform:'translate(-50%,-50%) translateY(-12px)'},{opacity:1,transform:'translate(-50%,-50%)'}],{duration:280,easing:'ease-out'});
+  if(document.hidden) hold('hidden',true);
+}
+function shake() {
+  phase('shake');
+  const p='translate(-50%,-50%)';
+  animate(dock,[{transform:p},{transform:p+' translateX(-3px) rotate(-1deg)'},{transform:p+' translateX(3px) rotate(.8deg)'},{transform:p}],{duration:145,iterations:3});
+}
+function scatter() {
+  phase('scatter');layoutTiles();
+  const a=arena.getBoundingClientRect(), width=arena.clientWidth,height=arena.clientHeight;
+  round.bankOrder.forEach((id,i)=>{
+    const t=toolBy(id),target=round.landings.get(id),slot=round.slotEls.get(id),origin=slot.getBoundingClientRect();
+    const sx=origin.left+origin.width/2-a.left,sy=origin.top+origin.height/2-a.top;
+    const side=target.x<width/2?-1:1;
+    const midX=width/2-side*width*(.10+((i*7)%17)/120);
+    const midY=clamp(height*(.24+((i*13)%53)/100),24,height-24);
+    const tx=(x,y,r,scale)=>`translate(-50%,-50%) translate(${x-target.x}px,${y-target.y}px) rotate(${r}deg) scale(${scale})`;
+    setSlot(t,'empty');
+    const tile=round.tileEls.get(id);tile.classList.add('show');
+    animate(tile,[{transform:tx(sx,sy,0,.44),offset:0},{transform:tx(sx+side*26,sy-9,-side*10,.8),offset:.15},{transform:tx(midX,midY,side*33,1),offset:.52},{transform:tx(target.x+side*5,target.y-4,target.r-3,1.03),offset:.87},{transform:tx(target.x,target.y,target.r,1),offset:1}],{duration:940+(i%5)*25,easing:'cubic-bezier(.23,.64,.29,1)'});
+  });
+  feedback('Tools are scrambling…');
+}
+function showCount(word,caption) {
+  if(round.lastCount!==word) {
+    round.lastCount=word;$('countWord').textContent=word;$('countTag').textContent=caption;
+    animate($('countWord'),[{transform:'scale(1.18)'},{transform:'scale(1)'}],{duration:220,easing:'ease-out'});
+    if(word!=='GO!') beep('count');
+    say(word==='GO!'?'Go! Begin placing tools.':word);
+  }
+  $('countLayer').hidden=holds.size>0;
+}
+function beginPlay() {
+  phase('playing');
+  for(const [id,el] of round.tileEls) {el.disabled=false;round.slotEls.get(id).disabled=false;}
+  setBankFocus(round.bankOrder[0]);updateCharges();drawClock(0);showCount('GO!','Start placing');beep('go');
+  feedback('Drag a tool to its slot, or tap a tool and then a slot.');
+}
+function drawClock(ms) {
+  const limit=MODES[round.mode].seconds;
+  const sec=limit?Math.max(0,limit-Math.floor(ms/1000)):Math.floor(ms/1000);
+  const low=!!limit && sec<=10 && (round.phase==='playing' || (round.phase==='done' && round.reason==='Time’s up'));
+  const sig=sec+':'+low+':'+round.mode;
+  if(sig===lastClock) return;
+  lastClock=sig;$('clock').textContent=timeText(sec);
+  $('clockBox').classList.toggle('urgent',low);$('clockLabel').textContent=low?'Time low':limit?'Time left':'Elapsed';
+  if(low && round.phase==='playing' && !round.warned) {round.warned=true;say('Ten seconds or less remaining.');beep('low');}
+}
+function tick() {
+  if(round && !holds.size) {
+    const age=currentAge();
+    switch(round.phase) {
+      case 'show': if(age>=(round.mode==='untimed'?4800:3000)) shake();break;
+      case 'shake': if(age>=(reduced()?90:435)) scatter();break;
+      case 'scatter': if(age>=(reduced()?130:1100)) {phase('count');showCount('3','Get ready');feedback('Get ready to rebuild.');}break;
+      case 'count': if(age>=3000) beginPlay();else showCount(String(3-Math.floor(age/1000)),'Get ready');break;
+      case 'playing':
+        if(age>640) $('countLayer').hidden=true;
+        if(drag?.ghost) scrollDuringDrag();
+        if(MODES[round.mode].seconds && age>=MODES[round.mode].seconds*1000) finish('Time’s up');
+        else drawClock(age);
+        break;
+    }
+  }
+  requestAnimationFrame(tick);
+}
+function mayPlay() {
+  if(!round || round.phase!=='playing' || holds.size) return false;
+  const limit=MODES[round.mode].seconds;
+  if(limit && currentAge()>=limit*1000) { finish('Time’s up');return false; }
+  return true;
+}
+function updateSelection() {
+  for(const [id,el] of round.tileEls) {
+    const selected=round.selected===id;
+    el.classList.toggle('selected',selected);el.setAttribute('aria-pressed',String(selected));
+    const slot=round.slotEls.get(id);
+    slot.classList.toggle('hinted',selected && round.hinted.has(id) && activeTool(id));
+  }
+  updateCharges();
+}
+function pick(id, keyboard=false, announce=true) {
+  if(!mayPlay() || !activeTool(id)) return;
+  round.selected=id; round.focusId=id;
+  const t=toolBy(id);setBankFocus(id);drawFocus(t);updateSelection();
+  if(announce) {
+    if(round.hinted.has(id)) feedback(t.name+' belongs in '+coords(t)+'.','hint');
+    else feedback(t.name+' selected. Choose a toolbar slot.');
+  }
+  if(keyboard) focusTool(firstEmptySlot());
+}
+function focusTool(el) {
+  if (!el) return;
+  el.focus({preventScroll:true});
+  el.scrollIntoView({block:'nearest',inline:'nearest'});
+}
+function firstEmptySlot() {
+  return [...round.slotEls.values()].find(el=>el.dataset.face==='empty');
+}
+function clearPick() {
+  const prev=round.selected;round.selected=null;updateSelection();
+  if(prev&&activeTool(prev)) setBankFocus(prev,true);
+  feedback('Pick another tool, then choose a slot.');
+}
+function useHint() {
+  if(!mayPlay()) return;
+  const id=round.selected || remaining().find(id=>!round.hinted.has(id)) || remaining()[0];
+  if(!id) return;
+  if(!round.hinted.has(id)) {
+    if(round.hints<=0) {feedback('Place 3 tools without hints to recharge.','hint');return;}
+    round.hints--;round.hinted.add(id);
+  }
+  pick(id,false,false);
+  const t=toolBy(id);feedback('Place '+t.name+' in '+coords(t)+'.','hint');
+  beep('hint');
+}
+function place(slotId, keyboard=false) {
+  if(!mayPlay()) return;
+  const id=round.selected,slot=round.slotEls.get(slotId);
+  if(!id) {feedback('Select a scattered tool first.');return;}
+  if(!activeTool(id) || !slot || slot.dataset.face!=='empty') return;
+  const t=toolBy(id);
+  round.attempts++;
+  if(id!==slotId) {
+    round.mistakes.add(id);slot.classList.add('wrong');slot.textContent='×';
+    const r=round;
+    setTimeout(()=>{if(round===r && slot.dataset.face==='empty'){slot.classList.remove('wrong');slot.innerHTML='<span aria-hidden="true">'+String(toolBy(slotId).slot+1).padStart(2,'0')+'</span>';}},390);
+    animate(slot,[{transform:'translateX(0)'},{transform:'translateX(-3px)'},{transform:'translateX(3px)'},{transform:'translateX(0)'}],{duration:210});
+    feedback(round.hinted.has(id)?'Try the highlighted slot in '+coords(t)+'.':t.name+' belongs in a different slot. Try again.','wrong');beep('wrong');return;
+  }
+  round.placed.add(id);round.tileEls.get(id).hidden=true;setSlot(t,'locked');
+  animate(slot,[{transform:'scale(.82)'},{transform:'scale(1.09)'},{transform:'scale(1)'}],{duration:260});
+  round.selected=null;round.focusId=id;drawFocus(t);updateSelection();
+  let earned=false;
+  if(!round.hinted.has(id) && round.hints<3) {
+    round.charge++;
+    if(round.charge===3){round.charge=0;round.hints++;earned=true;}
+  }
+  $('placed').textContent=round.placed.size;updateCharges();beep('good');
+  if(round.placed.size===round.active.size){finish('Toolbar complete');return;}
+  feedback(earned?t.name+' placed. You earned a hint!':t.name+' placed in '+coords(t)+'.','right');
+  setBankFocus(remaining()[0],keyboard);
+}
+function cancelDrag() {
+  if(!drag) return;
+  const p=drag;drag=null;
+  p.ghost?.remove();p.tile.classList.remove('drag-source');p.over?.classList.remove('over');
+  try{if(p.tile.hasPointerCapture(p.id))p.tile.releasePointerCapture(p.id);}catch{/* Capture can end when a tile is hidden. */}
+}
+function scrollDuringDrag() {
+  const d=drag, margin=46, height=window.innerHeight;
+  const pixels=d.lastY<margin ? -Math.ceil((margin-d.lastY)/4) :
+    d.lastY>height-margin ? Math.ceil((d.lastY-height+margin)/4) : 0;
+  if(!pixels)return;
+  const before=window.scrollY;
+  window.scrollBy(0,pixels);
+  if(before===window.scrollY)return;
+  const target=targetAt(d.lastX,d.lastY);
+  if(target!==d.over){d.over?.classList.remove('over');target?.classList.add('over');d.over=target;}
+}
+function targetAt(x,y) {
+  const el=document.elementFromPoint(x,y)?.closest('.slot.empty');
+  return el && !el.disabled?el:null;
+}
+blocks.addEventListener('pointerdown',e=>{
+  const tile=e.target.closest('.tile');
+  if(!tile || e.button!==0 || !e.isPrimary || drag || !mayPlay()) return;
+  drag={tile,id:e.pointerId,key:tile.dataset.id,x:e.clientX,y:e.clientY,ghost:null,over:null};
+  try{tile.setPointerCapture(e.pointerId);}catch{/* Ordinary clicks still work without capture. */}
+});
+window.addEventListener('pointermove',e=>{
+  if(!drag || e.pointerId!==drag.id) return;
+  if(!drag.ghost && Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5) return;
+  if(!mayPlay()){cancelDrag();return;}
+  if(!drag.ghost) {
+    pick(drag.key,false,false);feedback(toolBy(drag.key).name+' selected. Drop it on a slot.');
+    drag.tile.classList.add('drag-source');
+    const ghost=document.createElement('div');ghost.className='ghost';ghost.setAttribute('aria-hidden','true');
+    ghost.innerHTML=drag.tile.innerHTML;
+    ghost.style.setProperty('--size',drag.tile.style.getPropertyValue('--size'));
+    drag.ghost=ghost;document.body.append(ghost);
+  }
+  e.preventDefault();drag.lastX=e.clientX;drag.lastY=e.clientY;
+  drag.ghost.style.left=e.clientX+'px';drag.ghost.style.top=e.clientY+'px';
+  const target=targetAt(e.clientX,e.clientY);
+  if(target!==drag.over){drag.over?.classList.remove('over');target?.classList.add('over');drag.over=target;}
+},{passive:false});
+window.addEventListener('pointerup',e=>{
+  if(!drag || e.pointerId!==drag.id) return;
+  const p=drag;
+  if(p.ghost) {
+    e.preventDefault();mutedClick={key:p.key,until:now()+450};
+    const slot=targetAt(e.clientX,e.clientY);cancelDrag();
+    if(slot) place(slot.dataset.id);else if(mayPlay())feedback(toolBy(p.key).name+' selected. Choose a toolbar slot.');
+  } else cancelDrag();
+});
+window.addEventListener('pointercancel',e=>{if(drag && e.pointerId===drag.id)cancelDrag();});
+blocks.addEventListener('lostpointercapture',e=>{if(drag && e.pointerId===drag.id)cancelDrag();});
+blocks.addEventListener('click',e=>{
+  const tile=e.target.closest('.tile');if(!tile) return;
+  if(mutedClick && mutedClick.key===tile.dataset.id && now()<mutedClick.until && e.detail>0) return;
+  pick(tile.dataset.id,e.detail===0);
+});
+slots.addEventListener('click',e=>{const el=e.target.closest('.slot');if(el)place(el.dataset.id,e.detail===0);});
+blocks.addEventListener('keydown',e=>{
+  const tile=e.target.closest('.tile');
+  if(!tile || !['ArrowRight','ArrowLeft','ArrowDown','ArrowUp','Home','End'].includes(e.key)||!mayPlay()) return;
+  e.preventDefault();
+  const ids=remaining(),i=ids.indexOf(tile.dataset.id);
+  if(e.key==='Home'||e.key==='End'){setBankFocus(ids[e.key==='Home'?0:ids.length-1],true);return;}
+  const from=round.landings.get(tile.dataset.id);
+  const [dx,dy]={ArrowRight:[1,0],ArrowLeft:[-1,0],ArrowDown:[0,1],ArrowUp:[0,-1]}[e.key];
+  let best=null,weight=Infinity;
+  for(const id of ids){
+    if(id===tile.dataset.id)continue;
+    const land=round.landings.get(id),x=land.x-from.x,y=land.y-from.y;
+    const ahead=x*dx+y*dy,across=Math.abs(x*dy-y*dx);
+    if(ahead<=3)continue;
+    const score=Math.hypot(x,y)+across*2.5;
+    if(score<weight){weight=score;best=id;}
+  }
+  const fallback=ids[(i+(dx+dy)+ids.length)%ids.length];
+  setBankFocus(best||fallback,true);
+});
+slots.addEventListener('keydown',e=>{
+  const el=e.target.closest('.slot');if(!el || !mayPlay())return;
+  const keys=['Home','End','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'];
+  if(!keys.includes(e.key)) return;
+  e.preventDefault();
+  const free=round.pack.tools.filter(t=>round.slotEls.get(t.id).dataset.face==='empty');
+  if(!free.length)return;
+  let dest=null;
+  if(e.key==='Home'||e.key==='End')dest=free[e.key==='Home'?0:free.length-1];
+  else {
+    const current=toolBy(el.dataset.id).slot;
+    const step={ArrowLeft:-1,ArrowRight:1,ArrowUp:-round.pack.cols,ArrowDown:round.pack.cols}[e.key];
+    const max=Math.max(...round.pack.tools.map(t=>t.slot));
+    for(let n=current+step;n>=0 && n<=max;n+=step){
+      const candidate=free.find(t=>t.slot===n);
+      if(candidate){dest=candidate;break;}
+    }
+  }
+  if(dest)focusTool(round.slotEls.get(dest.id));
+});
+function reviewTools() {
+  return round.pack.tools.filter(t=>round.active.has(t.id) && (!round.placed.has(t.id)||round.hinted.has(t.id)||round.mistakes.has(t.id)));
+}
+function finish(reason) {
+  if(round.phase==='done')return;
+  const limit=MODES[round.mode].seconds*1000;
+  const elapsed=Math.floor(currentAge());
+  round.endedAt=limit?Math.min(limit,elapsed):elapsed;round.reason=reason;
+  if(modal.open)dismissDialog();
+  cancelDrag();phase('done');stopAnimations();$('countLayer').hidden=true;
+  round.selected=null;updateSelection();
+  for(const el of [...round.tileEls.values(),...round.slotEls.values()]){el.disabled=true;el.tabIndex=-1;}
+  drawClock(round.endedAt);updateCharges();beep('end');
+  $('pause').innerHTML=icon('list');$('pause').title='Round results';$('pause').setAttribute('aria-label','Round results');
+  feedback(reason+'. '+round.placed.size+' of '+round.active.size+' tools placed.','end');
+  if(!round.review && round.placed.size>0) {
+    const key='best.'+round.app+'.'+round.mode,prev=storage.get(key,null);
+    const current={n:round.placed.size,ms:round.endedAt};
+    if(!prev || current.n>prev.n || (current.n===prev.n && current.ms<prev.ms)) {
+      if(storage.set(key,current)) round.best=current;
+      else if(prev) round.best=prev;
+    } else round.best=prev;
+  }
+  showResults();
+}
+function openDialog(kind,html,wide=false) {
+  cancelDrag();hold('dialog',true);
+  dialogKind=kind;
+  modal.className='dialog dialog-'+kind+(wide?' wide':'');
+  $('dialogContent').innerHTML=html;
+  modal.scrollTop=0;
+  if(!modal.open) modal.showModal();
+  const first=modal.querySelector('[data-initial]')||modal.querySelector('button,input,select,summary');
+  first?.focus({preventScroll:true});
+}
+function dismissDialog() {
+  if(!modal.open)return;
+  modal.close();dialogKind='';returnToPicker=false;pendingChange=null;hold('dialog',false);
+}
+function closeDialog() {
+  if(dialogKind==='picker' && !round) return;
+  if((returnToPicker || !round) && dialogKind!=='picker') {showPicker();return;}
+  dismissDialog();
+  if(!document.activeElement || document.activeElement===document.body) $('changeProgram').focus({preventScroll:true});
+}
+function wrap(title,content,kicker='',closable=true,special='') {
+  return `<section class="modal-wrap ${special}">${closable?'<button type="button" class="mini-button modal-close" data-act="close" aria-label="Close">'+icon('close')+'</button>':''}${kicker?'<div class="modal-kicker">'+kicker+'</div>':''}<h2 id="dialogTitle">${title}</h2>${content}</section>`;
+}
+const action=(key,text,primary=false,initial=false)=>`<button type="button" class="${primary?'primary':'secondary'}-button" data-act="${key}" ${initial?'data-initial':''}>${text}</button>`;
+function showResults() {
+  const s=round,needs=reviewTools(),hintedPlaced=[...s.placed].filter(id=>s.hinted.has(id)).length;
+  const stats=`<div class="result-score">${s.placed.size}<span> / ${s.active.size}</span></div><p>Tools placed</p><div class="result-stats"><div><strong>${timeText(Math.floor(s.endedAt/1000))}</strong><small>Time used</small></div><div><strong>${s.placed.size-hintedPlaced}</strong><small>Without a hint</small></div><div><strong>${s.hinted.size}</strong><small>Hints used</small></div></div>`;
+  const recommendation=needs.length?'Revisit '+needs.length+' '+(needs.length===1?'tool':'tools')+' you missed, misplaced, or used a hint for.':'You placed every tool without a hint or a wrong attempt.';
+  const best=s.best&&!s.review?`<p class="best-line">Device best · ${MODES[s.mode].name} · ${s.best.n}/${s.active.size} in ${timeText(Math.floor(s.best.ms/1000))}.</p>`:'';
+  const buttons='<div class="modal-buttons">'+(needs.length?action('practice','Practice review tools',true,true):action('replay',s.review?'Play full round':'Play again',true,true))+action('review','Review toolbar')+(needs.length?action('replay',s.review?'Play full round':'Play again'):'')+'</div>';
+  openDialog('results',wrap(escapeText(s.reason),stats+'<p>'+recommendation+'</p>'+best+buttons,icon('flag')+escapeText(s.pack.name)+' · '+(s.review?'Targeted practice':MODES[s.mode].name)));
+}
+function showReview(filtered=true) {
+  const s=round,needs=reviewTools(),marked=new Set(needs.map(t=>t.id));
+  const list=filtered?needs:s.pack.tools;
+  const atSlot=new Map(s.pack.tools.map(t=>[t.slot,t]));
+  const map=[];
+  for(let i=0;i<=Math.max(...atSlot.keys());i++) {
+    const t=atSlot.get(i);
+    if(!t){map.push('<span></span>');continue;}
+    map.push(`<button type="button" data-review-tool="${t.id}" class="${marked.has(t.id)?'to-review':''} ${t.flyout?'has-flyout':''}" aria-label="Find ${escapeText(t.name)} in the review list" title="${escapeText(t.name)}">${glyph(t)}</button>`);
+  }
+  const visual=`<div class="review-figure"><div class="review-map" role="group" aria-label="Completed reference toolbar" style="--mapCols:${s.pack.cols}">${map.join('')}</div>${marked.size?'<span class="map-key"><i></i>Practice</span>':''}</div>`;
+  const rows=list.map(t=>{
+    const status=!s.active.has(t.id)?'Already in place':!s.placed.has(t.id)?'Unplaced':s.hinted.has(t.id)?'Used a hint':s.mistakes.has(t.id)?'Retried':'Placed';
+    return `<li id="review-${t.id}" tabindex="-1"><span class="tool-sample">${glyph(t)}</span><div><strong>${escapeText(t.name)}</strong><small>${coords(t)} · ${status}</small><p>${escapeText(t.use)}</p></div>${t.key?'<kbd>'+escapeText(t.key)+'</kbd>':''}</li>`;
+  }).join('');
+  const html=`<div class="filter-bar"><button data-act="reviewMissed" aria-pressed="${filtered}">Practice list (${marked.size})</button><button data-act="reviewAll" aria-pressed="${!filtered}">Full layout (${s.pack.tools.length})</button></div><div class="review-layout">${visual}<div>${rows?'<ol class="review-list">'+rows+'</ol>':'<p>You placed every tool independently on the first try.</p>'}</div></div><div class="modal-buttons">${action('results','Back to results',true)}</div>`;
+  openDialog('review',wrap('Toolbar review',html,icon('book')+escapeText(s.pack.name)+' · '+escapeText(s.pack.preset)),true);
+}
+function showGuide(fromPicker=false) {
+  returnToPicker=fromPicker;
+  const s=round;
+  const sources=s?s.pack.sources.map(src=>'<li><a target="_blank" rel="noopener noreferrer" href="'+escapeText(src.url)+'">'+escapeText(src.title)+'</a></li>').join(''):'';
+  const about=s?'<details><summary>About this toolbar</summary><p>'+escapeText(s.pack.note)+'</p><p>Each slot represents one visible tool group. A small corner triangle marks a group with more tools in the Adobe application.</p><ul>'+sources+'</ul></details>':'';
+  const content='<ol class="guide-steps"><li><span><strong>Study the toolbar.</strong> Choose a program and watch the tools in their original positions. The clock starts at GO.</span></li><li><span><strong>Rebuild it.</strong> Drag a tool to its original slot, or tap the tool and then the slot. Tool focus shows its name, shortcut, and use.</span></li><li><span><strong>Use a hint.</strong> The Hint button in the toolbar header highlights a tool’s slot. You start with three hints. For every three unhinted placements, you earn one back if there’s room.</span></li></ol><details><summary>Keyboard controls</summary><p>Tab to a tool. Browse tools with the arrow keys. Press Enter or Space to select one, use the arrows to reach a slot, and press Enter or Space to place it. Escape returns to the tools. H uses a hint. P pauses.</p></details>'+about+'<div class="modal-buttons">'+action('close',fromPicker?'Back to programs':'Back to game',true,true)+'</div>';
+  openDialog('guide',wrap('How to play',content));
+}
+function showPicker() {
+  returnToPicker=false;
+  const cards=PROGRAMS.map((id,i)=>{
+    const p=TOOLBARS[id];
+    return '<button type="button" class="program-choice" data-program="'+id+'" data-app="'+id+'" '+(i===0?'data-initial':'')+' aria-label="'+escapeText(p.name)+'"><span class="choice-info"><span class="app-chip" aria-hidden="true">'+p.badge+'</span><strong>'+escapeText(p.name)+'</strong><small>'+p.tools.length+' tools · '+p.cols+(p.cols===1?' column':' columns')+'</small></span><svg class="program-art" viewBox="0 0 100 70" aria-hidden="true"><use href="#art-'+id+'"/></svg></button>';
+  }).join('');
+  const close=round?'<button class="mini-button modal-close" aria-label="Back to game" data-act="close">'+icon('close')+'</button>':'';
+  const content='<section class="picker"><div class="picker-intro">'+close+'<h2 id="dialogTitle">Which program would you like to review?</h2><p>Study the toolbar, then put each tool back in place.</p></div><div class="program-grid">'+cards+'</div><div class="picker-footer"><span class="current-difficulty">'+icon('timer')+'<span>'+modeLabel(preferredMode)+'</span></span><div><button class="utility" data-act="settings">'+icon('sliders')+'Settings</button><button class="utility" data-act="guide">'+icon('help')+'How to play</button></div></div></section>';
+  openDialog('picker',content,true);
+}
+function showSettings(fromPicker=false) {
+  returnToPicker=fromPicker;
+  const active=fromPicker || !round?preferredMode:round.review?round.originMode:round.mode;
+  const levels=Object.entries(MODES).map(([id,m])=>'<label class="mode-choice"><input type="radio" name="difficulty" value="'+id+'" '+(id===active?'checked':'')+'><span><strong>'+m.name+'</strong><small>'+m.label+'</small></span></label>').join('');
+  const content='<div class="settings-body"><fieldset class="levels"><legend>Difficulty</legend><div class="level-grid">'+levels+'</div></fieldset><div class="setting-row"><label for="sound"><strong>Sound effects</strong><small>Play cues for placement and the timer.</small></label><input class="switch" id="sound" type="checkbox" '+(soundOn?'checked':'')+'></div><div class="setting-row"><label for="motion"><strong>Reduce animation</strong><small>Skip tool movement during the scramble.</small></label><input class="switch" id="motion" type="checkbox" '+(reduced()?'checked':'')+'></div><p class="restart-note" id="settingsNote" hidden>Changing difficulty will start a new round.</p></div><div class="modal-buttons">'+action('close','Cancel')+action('applySettings','Save settings',true)+'</div>';
+  openDialog('settings',wrap('Settings',content));
+  modal.querySelector('input[name="difficulty"]:checked').focus({preventScroll:true});
+}
+function changesCurrentMode(mode) {
+  return round && !returnToPicker && mode!==(round.review?round.originMode:round.mode);
+}
+function applySettings() {
+  const mode=modal.querySelector('input[name="difficulty"]:checked').value;
+  const restart=changesCurrentMode(mode), wasSoundOn=soundOn;
+  soundOn=$('sound').checked;
+  motionSetting=$('motion').checked;
+  preferredMode=mode;
+  storage.set('sound',soundOn);storage.set('reducedMotion',motionSetting);storage.set('difficulty',mode);
+  if(motionSetting)stopAnimations();
+  if(soundOn && !wasSoundOn)beep('hint');
+  if(restart) {startRound(round.app,mode);return;}
+  closeDialog();
+}
+function showPause() {
+  if(round.phase==='done'){showResults();return;}
+  if(round.phase==='playing' && !holds.size && !mayPlay())return;
+  const playing=round.phase==='playing';
+  const html='<p>'+escapeText(round.pack.name)+' · '+MODES[round.mode].name+' · '+round.placed.size+' of '+round.active.size+' tools placed.</p><div class="modal-buttons">'+action('close','Resume',true,true)+action('restart','Restart round')+(playing?action('finish','Finish round'):'')+'</div>';
+  openDialog('pause',wrap('Round paused',html,icon('pause')+'Toolbar Relay'));
+}
+
+function requestRound(app,mode,reviewIds=null,origin=mode) {
+  const change={app,mode,reviewIds,origin};
+  if(round && round.phase==='playing' && (round.attempts || round.hinted.size)) {
+    pendingChange=change;
+    const html='<p>Your current round has '+round.placed.size+' of '+round.active.size+' tools placed. Starting again clears this round’s progress.</p><div class="modal-buttons">'+action('confirmChange','Start round',true)+action('close','Keep playing',false,true)+'</div>';
+    openDialog('confirm',wrap('Start a new round?',html,icon('restart')+escapeText(TOOLBARS[app].name)+' · '+MODES[mode].name));
+  } else startRound(app,mode,reviewIds,origin);
+}
+$('changeProgram').addEventListener('click',showPicker);
+$('settings').addEventListener('click',()=>showSettings());
+$('hint').addEventListener('click',useHint);
+$('guide').addEventListener('click',()=>showGuide());
+$('pause').addEventListener('click',showPause);
+$('restart').addEventListener('click',()=>requestRound(round.app,round.mode,round.review?[...round.active]:null,round.originMode));
+modal.addEventListener('change',e=>{
+  if(dialogKind!=='settings' || e.target.name!=='difficulty')return;
+  const restart=changesCurrentMode(e.target.value);
+  $('settingsNote').hidden=!restart;
+  modal.querySelector('[data-act="applySettings"]').textContent=restart?'Start new round':'Save settings';
+});
+modal.addEventListener('cancel',e=>{e.preventDefault();closeDialog();});
+modal.addEventListener('click',e=>{
+  if(e.target===modal) {
+    const r=modal.getBoundingClientRect();
+    if(e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom)closeDialog();
+    return;
+  }
+  const choice=e.target.closest('[data-program]');
+  if(choice) {
+    const app=choice.dataset.program;
+    if(round && round.phase!=='done' && app===round.app && preferredMode===(round.review?round.originMode:round.mode)) {closeDialog();return;}
+    requestRound(app,preferredMode);
+    return;
+  }
+  const reference=e.target.closest('[data-review-tool]');
+  if(reference){
+    const itemId='review-'+reference.dataset.reviewTool;
+    if(!$(itemId))showReview(false);
+    const item=$(itemId);
+    if(item){item.focus({preventScroll:true});item.scrollIntoView({block:'nearest'});}
+    return;
+  }
+  const btn=e.target.closest('[data-act]');if(!btn)return;
+  switch(btn.dataset.act) {
+    case 'close':closeDialog();break;
+    case 'settings':showSettings(true);break;
+    case 'guide':showGuide(true);break;
+    case 'applySettings':applySettings();break;
+    case 'restart':requestRound(round.app,round.mode,round.review?[...round.active]:null,round.originMode);break;
+    case 'finish':finish('Round finished');break;
+    case 'results':showResults();break;
+    case 'review':showReview(reviewTools().length>0);break;
+    case 'reviewMissed':showReview(true);break;
+    case 'reviewAll':showReview(false);break;
+    case 'practice':{const ids=reviewTools().map(t=>t.id);if(ids.length)startRound(round.app,'untimed',ids,round.originMode);break;}
+    case 'replay':startRound(round.app,round.originMode);break;
+    case 'confirmChange':{const c=pendingChange;if(c)startRound(c.app,c.mode,c.reviewIds,c.origin);break;}
+  }
+});
+document.addEventListener('keydown',e=>{
+  if(e.altKey||e.ctrlKey||e.metaKey||e.repeat)return;
+  if(modal.open){if(e.key.toLowerCase()==='p' && dialogKind==='pause'){e.preventDefault();closeDialog();}return;}
+  if(!round || /input|select|textarea/i.test(e.target.tagName))return;
+  const k=e.key.toLowerCase();
+  if(k==='p'){e.preventDefault();showPause();}
+  if(k==='h' && round.phase==='playing') {e.preventDefault();useHint();if(round.selected)focusTool(firstEmptySlot());}
+  if(k==='escape' && round.selected && round.phase==='playing'){e.preventDefault();clearPick();}
+});
+document.addEventListener('visibilitychange',()=>{if(round){cancelDrag();hold('hidden',document.hidden);}});
+if('ResizeObserver' in window)new ResizeObserver(()=>layoutTiles()).observe(arena);
+else window.addEventListener('resize',layoutTiles);
+showPicker();requestAnimationFrame(tick);
+})();
