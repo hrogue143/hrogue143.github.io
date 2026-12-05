@@ -47,7 +47,43 @@ h1,h2,p { margin: 0; }
 .top-actions button:hover,.utility:hover { color: #fff; background: #3c4043; }
 .top-actions .ic,.utility .ic { width: 16px; height: 16px; }
 body[data-state="choose"] .top-actions { visibility: hidden; }
-.shell { max-width: 1800px; margin: auto; padding: 12px clamp(10px,1.7vw,27px) 14px; }
+.shell { display: grid; grid-template-columns: minmax(0,1fr); align-items: start; gap: 12px; max-width: 1800px; margin: auto; padding: 12px clamp(10px,1.7vw,27px) 14px; }
+@media (min-width: 960px) {
+  .shell { grid-template-columns: minmax(0,1fr) clamp(238px,20vw,288px); }
+  .leaderboard { position: sticky; top: 8px; }
+}
+.leaderboard {
+  min-width: 0; overflow: hidden; border: 1px solid #191b1e; border-radius: 6px;
+  background: #2d3033; box-shadow: 0 2px 7px #08090b38;
+}
+.leader-heading { min-height: 55px; padding: 10px 13px; display: flex; align-items: center; gap: 10px; background: #333639; border-bottom: 1px solid #212427; }
+.trophy-icon { display: grid; flex: none; place-items: center; width: 31px; height: 31px; border: 1px solid #635a47; border-radius: 6px; background: #433e33; color: #edce8e; }
+.leader-heading h2 { font-size: 16px; font-weight: 650; letter-spacing: -.035em; line-height: 1.2; }
+.leader-heading p { color: #c1c5c6; font-size: 12px; margin-top: 3px; }
+.rank-scroll { min-height: 97px; max-height: clamp(130px,52svh,500px); overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #686e70 #2d3033; }
+.rank-scroll:focus-visible { outline-offset: -2px; }
+#rankTable { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 13px; }
+#rankTable th,#rankTable td { padding: 8px 3px; text-align: right; }
+#rankTable th { position: sticky; top: 0; z-index: 1; color: #bcc2c2; font-size: 12px; font-weight: 550; border-bottom: 1px solid #494d50; background: #2d3033; }
+#rankTable th:first-child,#rankTable td:first-child { width: 50px; text-align: left; padding-left: 12px; }
+#rankTable th:nth-child(2),#rankTable td:nth-child(2) { text-align: left; }
+#rankTable th:nth-child(3) { width: 37px; }
+#rankTable th:last-child,#rankTable td:last-child { width: 55px; padding-right: 12px; }
+#rankTable td { border-bottom: 1px solid #3b3f42; font-variant-numeric: tabular-nums; }
+#rankTable td:nth-child(2) { overflow-wrap: anywhere; font-weight: 550; }
+#rankTable tr:last-child td { border-bottom: 0; }
+#rankTable tr[aria-current="true"] { background: #323f3c; color: #ccf1e6; }
+#rankTable tr[aria-current="true"] td:first-child { box-shadow: inset 2px 0 #a3dccc; }
+#emptyRanks { margin: 0; padding: 23px 15px; max-width: 34ch; color: #c2c8c9; font-size: 14px; line-height: 1.5; }
+.leader-footer { padding: 10px 13px 11px; border-top: 1px solid #494d50; }
+.leader-player { display: flex; align-items: center; gap: 9px; }
+.leader-player>.ic { color: var(--accent); width: 17px; }
+.leader-player>div { min-width: 0; }
+.leader-player small,.leader-player strong { display: block; }
+.leader-player small,#leaderScope { color: #bac0c0; font-size: 12px; line-height: 1.4; }
+.leader-player strong { overflow-wrap: anywhere; font-size: 14px; }
+.leader-player button { flex: none; margin-left: auto; }
+#leaderScope { margin-top: 8px; }
 .board { min-width: 0; border: 1px solid #111315; border-radius: 6px; box-shadow: 0 2px 7px #08090b38; }
 .board-tools,.program-heading,.hint-button,.feedback,.board-actions,.inspector,.inspector-label,.focus-body,.focus-chosen { display: flex; align-items: center; }
 .board-head {
@@ -190,7 +226,7 @@ body[data-state="choose"] {
   background-image: radial-gradient(ellipse at 50% 40%,#3a4340 0%,transparent 65%),radial-gradient(circle at 1px 1px,#69757332 1px,transparent 1.1px);
   background-size: 100% 100%,16px 16px;
 }
-body[data-state="choose"] .board { visibility: hidden; }
+body[data-state="choose"] .board,body[data-state="choose"] .leaderboard { visibility: hidden; }
 body[data-state="choose"] .shell { max-height: calc(100svh - 51px); overflow: hidden; }
 body:has(dialog[open]) { overflow: hidden; }
 .dialog { width: min(480px,calc(100% - 26px)); max-height: calc(100dvh - 30px); margin: auto; padding: 0; background: #2d2f32; border: 1px solid #5c6063; border-radius: 11px; color: var(--ink); overflow: auto; box-shadow: 0 20px 90px #090a0b88,0 1px 2px #0006; overscroll-behavior: contain; }
@@ -218,6 +254,11 @@ body[data-state="choose"] .dialog::backdrop { background: #11131512; }
 .current-difficulty { color: #c0c9c6; font-size: 13px; font-weight: 550; }
 .current-difficulty .ic { color: #9fd9c9; width: 16px; height: 16px; }
 .picker-footer .utility { padding: 5px 8px; }
+.picker-footer>.picker-context { align-items: flex-start; flex-direction: column; gap: 4px; min-width: 0; }
+.picker-player,.player-link { display: inline-flex; align-items: center; gap: 6px; border-radius: 3px; color: #b1e2d2; font-size: 13px; font-weight: 550; }
+.picker-player { max-width: 100%; min-height: 26px; text-align: left; overflow-wrap: anywhere; }
+.picker-player .ic,.player-link .ic { width: 15px; height: 15px; }
+.picker-player:hover,.player-link:hover { color: #d1f5e6; text-decoration: underline; }
 .modal-wrap { position: relative; padding: clamp(20px,3vw,27px); }
 .modal-wrap h2 { font-size: clamp(23px,3vw,29px); margin-right: 35px; }
 .modal-close { position: absolute; top: 15px; right: 15px; }
@@ -230,6 +271,16 @@ body[data-state="choose"] .dialog::backdrop { background: #11131512; }
 .primary-button:hover { background: #b6eadb; }
 .secondary-button:hover,.filter-bar button:hover { background: #494c4f; }
 .settings-body { margin-top: 20px; }
+.profile-fields { display: grid; gap: 7px; margin-bottom: 18px; }
+.profile-fields label { color: var(--ink); font-size: 14px; font-weight: 650; }
+.profile-fields label small { color: #bbc3c4; font-size: 12px; font-weight: 450; }
+.profile-fields input,.profile-fields select { box-sizing: border-box; width: 100%; min-height: 38px; padding: 7px 10px; border: 1px solid #666c6f; border-radius: 5px; background: #26292c; color: var(--ink); font: inherit; font-size: 15px; }
+.profile-fields input::placeholder { color: #a9afb1; }
+.profile-fields select { color-scheme: dark; }
+.profile-fields .player-link { justify-self: start; padding: 3px 0; min-height: 28px; }
+.profile-fields p.profile-error { margin-top: 0; color: #ffb9ae; }
+.dialog-players .profile-fields { margin: 14px 0 0; }
+.new-name-row { display: grid; gap: 7px; margin-top: 5px; }
 .levels { border: 0; margin: 0 0 15px; padding: 0; }
 .levels legend { font-weight: 650; font-size: 14px; padding: 0 0 8px; }
 .level-grid { display: grid; grid-template-columns: repeat(4,1fr); gap: 6px; }

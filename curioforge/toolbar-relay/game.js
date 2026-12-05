@@ -10,10 +10,7 @@ const MODES = {
 const PROGRAMS = ['photoshop', 'illustrator', 'indesign', 'premiere'];
 const COUNT_BEAT_MS = 1000;
 const modeLabel = id => MODES[id].name + ' · ' + MODES[id].label;
-const storage = {
-  get(key, fallback) { try { const value = localStorage.getItem('curioforge.relay.' + key); return value === null ? fallback : JSON.parse(value); } catch { return fallback; } },
-  set(key, value) { try { localStorage.setItem('curioforge.relay.' + key, JSON.stringify(value)); return true; } catch { return false; } }
-};
+const storage = relayStorage;
 let soundOn = storage.get('sound', false) === true;
 let motionSetting = storage.get('reducedMotion', null);
 const systemMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -22,6 +19,7 @@ let audio = null;
 let preferredMode = storage.get('difficulty', 'easy');
 if (!Object.hasOwn(MODES, preferredMode)) preferredMode = 'easy';
 let returnToPicker = false;
+let playerMenuDraft = null;
 let round, dialogKind = '', pendingChange = null, drag = null, mutedClick = null;
 let anims = new Set();
 let lastClock = '', lastCharge = '', lastAnnouncement = 0;
@@ -160,6 +158,34 @@ function footerFor(app) {
   if (app==='indesign') return swatches+'<span class="type-format">▣ &nbsp; T</span>'+modes;
   return swatches+'<span class="paint-types"><i></i><i></i><i></i></span>'+modes+dots;
 }
+function renderLeaderboard() {
+  if (!round) return;
+  const mode = round.originMode, name = relayPlayers.name;
+  $('leaderContext').textContent = round.pack.name + ' · ' + MODES[mode].name;
+  $('playingAs').textContent = name || 'Guest';
+  $('editPlayer').title = name ? 'Edit nickname or switch player' : 'Set nickname';
+  $('leaderScope').textContent = (round.review ? 'Targeted practice is unranked' : 'Personal bests') + ' · ' + relayPlayers.scope;
+  const entries = relayPlayers.rankings(round.app, mode);
+  const scroll = $('rankScroll').scrollTop;
+  const rows = entries.map((entry, index) => {
+    const row = document.createElement('tr');
+    if (entry.id === relayPlayers.id) row.setAttribute('aria-current', 'true');
+    for (const value of [index + 1, entry.name, entry.n, entry.n ? timeText(entry.seconds) : '—']) {
+      const cell = document.createElement('td');
+      cell.textContent = value;
+      row.append(cell);
+    }
+    return row;
+  });
+  $('rankRows').replaceChildren(...rows);
+  $('rankTable').hidden = !rows.length;
+  $('emptyRanks').hidden = !!rows.length;
+  $('rankScroll').scrollTop = scroll;
+}
+function savePlacement() {
+  if (round.review || !round.placed.size) return false;
+  return relayPlayers.record(round.app, round.mode, round.placed.size, round.lastPlacementSeconds);
+}
 function makeBoard() {
   const s=round, pack=s.pack, nSlots=Math.max(...pack.tools.map(t=>t.slot))+1;
   document.body.dataset.state='play';
@@ -189,7 +215,7 @@ function makeBoard() {
   $('boardBadge').textContent=pack.badge;
   $('total').textContent=s.active.size; $('placed').textContent='0';
   $('pause').innerHTML=icon('pause');$('pause').title='Pause round';$('pause').setAttribute('aria-label','Pause round');
-  layoutTiles();drawFocus(null);updateCharges();drawClock(0);
+  layoutTiles();drawFocus(null);updateCharges();drawClock(0);renderLeaderboard();
 }
 function layoutTiles() {
   if(!round) return;
@@ -228,7 +254,7 @@ function startRound(app,mode,reviewIds=null,originMode=mode) {
   round={app,mode,originMode,pack,active,review:!!reviewIds,byId:new Map(pack.tools.map(t=>[t.id,t])),
     bankOrder:shuffle([...active]),slotEls:new Map(),tileEls:new Map(),landings:new Map(),seeds:new Map(),
     placed:new Set(),hinted:new Set(),mistakes:new Set(),hints:3,charge:0,attempts:0,
-    selected:null,focusId:null,phase:'show',since:now(),holdAt:now(),lastCount:'',warned:false,endedAt:0,reason:''};
+    selected:null,focusId:null,phase:'show',since:now(),holdAt:now(),lastCount:'',warned:false,endedAt:0,lastPlacementSeconds:0,reason:''};
   phase('show');arena.removeAttribute('data-held');$('countLayer').hidden=true;makeBoard();
   const study=round.review?'Study the review tools. The other tools stay in place.':'Study the tool positions.';
   feedback(study+' At GO, drag a tool to its slot or tap the tool, then its slot.','study');
@@ -370,6 +396,8 @@ function place(slotId, keyboard=false) {
     feedback(round.hinted.has(id)?'Try the highlighted slot in '+coords(t)+'.':t.name+' belongs in a different slot. Try again.','wrong');beep('wrong');return;
   }
   round.placed.add(id);round.tileEls.get(id).hidden=true;setSlot(t,'locked');
+  round.lastPlacementSeconds=Math.floor(currentAge()/1000);
+  if(savePlacement())renderLeaderboard();
   animate(slot,[{transform:'scale(.82)'},{transform:'scale(1.09)'},{transform:'scale(1)'}],{duration:260});
   round.selected=null;round.focusId=id;drawFocus(t);updateSelection();
   let earned=false;
@@ -523,6 +551,12 @@ function dismissDialog() {
   modal.close();dialogKind='';returnToPicker=false;pendingChange=null;hold('dialog',false);
 }
 function closeDialog() {
+  if(dialogKind==='players') {
+    const draft=playerMenuDraft;
+    showSettings(returnToPicker,true,draft);
+    modal.querySelector('[data-act="players"]').focus({preventScroll:true});
+    return;
+  }
   if(dialogKind==='picker' && !round) return;
   if((returnToPicker || !round) && dialogKind!=='picker') {showPicker();return;}
   dismissDialog();
@@ -536,7 +570,10 @@ function showResults() {
   const s=round,needs=reviewTools(),hintedPlaced=[...s.placed].filter(id=>s.hinted.has(id)).length;
   const stats=`<div class="result-score">${s.placed.size}<span> / ${s.active.size}</span></div><p>Tools placed</p><div class="result-stats"><div><strong>${timeText(Math.floor(s.endedAt/1000))}</strong><small>Time used</small></div><div><strong>${s.placed.size-hintedPlaced}</strong><small>Without a hint</small></div><div><strong>${s.hinted.size}</strong><small>Hints used</small></div></div>`;
   const recommendation=needs.length?'Revisit '+needs.length+' '+(needs.length===1?'tool':'tools')+' you missed, misplaced, or used a hint for.':'You placed every tool without a hint or a wrong attempt.';
-  const best=s.best&&!s.review?`<p class="best-line">Device best · ${MODES[s.mode].name} · ${s.best.n}/${s.active.size} in ${timeText(Math.floor(s.best.ms/1000))}.</p>`:'';
+  const personal=!s.review && relayPlayers.name && relayPlayers.rankings(s.app,s.mode).find(p=>p.id===relayPlayers.id);
+  let best='';
+  if(personal?.n) best=`<p class="best-line">Personal best · ${escapeText(personal.name)} · ${personal.n}/${s.active.size} in ${timeText(personal.seconds)}.</p>`;
+  if(s.best && !s.review) best+=`<p class="best-line">Device best · ${MODES[s.mode].name} · ${s.best.n}/${s.active.size} in ${timeText(Math.floor(s.best.ms/1000))}.</p>`;
   const buttons='<div class="modal-buttons">'+(needs.length?action('practice','Practice review tools',true,true):action('replay',s.review?'Play full round':'Play again',true,true))+action('review','Review toolbar')+(needs.length?action('replay',s.review?'Play full round':'Play again'):'')+'</div>';
   openDialog('results',wrap(escapeText(s.reason),stats+'<p>'+recommendation+'</p>'+best+buttons,icon('flag')+escapeText(s.pack.name)+' · '+(s.review?'Targeted practice':MODES[s.mode].name)));
 }
@@ -563,7 +600,8 @@ function showGuide(fromPicker=false) {
   const s=round;
   const sources=s?s.pack.sources.map(src=>'<li><a target="_blank" rel="noopener noreferrer" href="'+escapeText(src.url)+'">'+escapeText(src.title)+'</a></li>').join(''):'';
   const about=s?'<details><summary>About this toolbar</summary><p>'+escapeText(s.pack.note)+'</p><p>Each slot represents one visible tool group. A small corner triangle marks a group with more tools in the Adobe application.</p><ul>'+sources+'</ul></details>':'';
-  const content='<ol class="guide-steps"><li><span><strong>Study the toolbar.</strong> Read the instructions in the game header. During 3 and 2, study the tools in their slots. They jump and scatter on 1. When GO appears, the clock starts and you can place tools immediately.</span></li><li><span><strong>Rebuild it.</strong> Drag a tool to its original slot, or tap the tool and then the slot. Tool focus shows its name, shortcut, and use.</span></li><li><span><strong>Use a hint.</strong> The Hint button in the toolbar header highlights a tool’s slot. You start with three hints. For every three unhinted placements, you earn one back if there’s room.</span></li></ol><details><summary>Keyboard controls</summary><p>Tab to a tool. Browse tools with the arrow keys. Press Enter or Space to select one, use the arrows to reach a slot, and press Enter or Space to place it. Escape returns to the tools. H uses a hint. P pauses.</p></details>'+about+'<div class="modal-buttons">'+action('close',fromPicker?'Back to programs':'Back to game',true,true)+'</div>';
+  const leaderboardHelp='<details><summary>Players and leaderboard</summary><p>Add a nickname in Settings to join. Each program and difficulty has its own board. Players who place more tools rank higher. A tie goes to the player who reached that count sooner. Equal counts and times are listed alphabetically.</p><p>Personal bests update with each correct placement in a full-board round. Guest rounds and targeted practice are unranked. Choose New or returning player in Settings when you pass the game to someone else.</p></details>';
+  const content='<ol class="guide-steps"><li><span><strong>Study the toolbar.</strong> Read the instructions in the game header. During 3 and 2, study the tools in their slots. They jump and scatter on 1. When GO appears, the clock starts and you can place tools immediately.</span></li><li><span><strong>Rebuild it.</strong> Drag a tool to its original slot, or tap the tool and then the slot. Tool focus shows its name, shortcut, and use.</span></li><li><span><strong>Use a hint.</strong> The Hint button in the toolbar header highlights a tool’s slot. You start with three hints. For every three unhinted placements, you earn one back if there’s room.</span></li></ol>'+leaderboardHelp+'<details><summary>Keyboard controls</summary><p>Tab to a tool. Browse tools with the arrow keys. Press Enter or Space to select one, use the arrows to reach a slot, and press Enter or Space to place it. Escape returns to the tools. H uses a hint. P pauses.</p></details>'+about+'<div class="modal-buttons">'+action('close',fromPicker?'Back to programs':'Back to game',true,true)+'</div>';
   openDialog('guide',wrap('How to play',content));
 }
 function showPicker() {
@@ -573,23 +611,65 @@ function showPicker() {
     return '<button type="button" class="program-choice" data-program="'+id+'" data-app="'+id+'" '+(i===0?'data-initial':'')+' aria-label="'+escapeText(p.name)+'"><span class="choice-info"><span class="app-chip" aria-hidden="true">'+p.badge+'</span><strong>'+escapeText(p.name)+'</strong><small>'+p.tools.length+' tools · '+p.cols+(p.cols===1?' column':' columns')+'</small></span><svg class="program-art" viewBox="0 0 100 70" aria-hidden="true"><use href="#art-'+id+'"/></svg></button>';
   }).join('');
   const close=round?'<button class="mini-button modal-close" aria-label="Back to game" data-act="close">'+icon('close')+'</button>':'';
-  const content='<section class="picker"><div class="picker-intro">'+close+'<h2 id="dialogTitle">Which program would you like to review?</h2><p>Study the toolbar, then put each tool back in place.</p></div><div class="program-grid">'+cards+'</div><div class="picker-footer"><span class="current-difficulty">'+icon('timer')+'<span>'+modeLabel(preferredMode)+'</span></span><div><button class="utility" data-act="settings">'+icon('sliders')+'Settings</button><button class="utility" data-act="guide">'+icon('help')+'How to play</button></div></div></section>';
+  const player='<button type="button" class="picker-player" data-act="playerSettings">'+icon('player')+'<span>'+(relayPlayers.name?'Playing as '+escapeText(relayPlayers.name):'Set nickname')+'</span></button>';
+  const content='<section class="picker"><div class="picker-intro">'+close+'<h2 id="dialogTitle">Which program would you like to review?</h2><p>Study the toolbar, then put each tool back in place.</p></div><div class="program-grid">'+cards+'</div><div class="picker-footer"><div class="picker-context"><span class="current-difficulty">'+icon('timer')+'<span>'+modeLabel(preferredMode)+'</span></span>'+player+'</div><div><button class="utility" data-act="settings">'+icon('sliders')+'Settings</button><button class="utility" data-act="guide">'+icon('help')+'How to play</button></div></div></section>';
   openDialog('picker',content,true);
 }
-function showSettings(fromPicker=false) {
+function showSettings(fromPicker=false,focusNickname=false,draft=null) {
   returnToPicker=fromPicker;
-  const active=fromPicker || !round?preferredMode:round.review?round.originMode:round.mode;
+  playerMenuDraft=null;
+  const active=draft?.mode ?? (fromPicker || !round ? preferredMode : round.originMode);
   const levels=Object.entries(MODES).map(([id,m])=>'<label class="mode-choice"><input type="radio" name="difficulty" value="'+id+'" '+(id===active?'checked':'')+'><span><strong>'+m.name+'</strong><small>'+m.label+'</small></span></label>').join('');
-  const content='<div class="settings-body"><fieldset class="levels"><legend>Difficulty</legend><div class="level-grid">'+levels+'</div></fieldset><div class="setting-row"><label for="sound"><strong>Sound effects</strong><small>Play cues for placement and the timer.</small></label><input class="switch" id="sound" type="checkbox" '+(soundOn?'checked':'')+'></div><div class="setting-row"><label for="motion"><strong>Reduce animation</strong><small>Skip tool movement during the scramble.</small></label><input class="switch" id="motion" type="checkbox" '+(reduced()?'checked':'')+'></div><p class="restart-note" id="settingsNote" hidden>Changing difficulty will start a new round.</p></div><div class="modal-buttons">'+action('close','Cancel')+action('applySettings','Save settings',true)+'</div>';
+  const profile='<div class="profile-fields"><label for="nickname">Player nickname</label><input type="text" id="nickname" maxlength="20" autocomplete="off" placeholder="Guest"><button type="button" class="player-link" data-act="players" aria-haspopup="dialog">'+icon('player')+'New or returning player</button><p id="nicknameError" class="profile-error" role="alert" hidden></p></div>';
+  const content='<div class="settings-body">'+profile+'<fieldset class="levels"><legend>Difficulty</legend><div class="level-grid">'+levels+'</div></fieldset><div class="setting-row"><label for="sound"><strong>Sound effects</strong><small>Play cues for placement and the timer.</small></label><input class="switch" id="sound" type="checkbox"></div><div class="setting-row"><label for="motion"><strong>Reduce animation</strong><small>Skip tool movement during the scramble.</small></label><input class="switch" id="motion" type="checkbox"></div><p class="restart-note" id="settingsNote" hidden>Changing difficulty will start a new round.</p></div><div class="modal-buttons">'+action('close','Cancel')+action('applySettings','Save settings',true)+'</div>';
   openDialog('settings',wrap('Settings',content));
-  modal.querySelector('input[name="difficulty"]:checked').focus({preventScroll:true});
+  $('nickname').value=draft?.name ?? relayPlayers.name;
+  $('sound').checked=draft?.sound ?? soundOn;
+  $('motion').checked=draft?.motion ?? reduced();
+  updateSettingsAction(active);
+  (focusNickname?$('nickname'):modal.querySelector('input[name="difficulty"]:checked')).focus({preventScroll:true});
 }
 function changesCurrentMode(mode) {
   return round && !returnToPicker && mode!==(round.review?round.originMode:round.mode);
 }
+function updateSettingsAction(mode) {
+  const restart=changesCurrentMode(mode);
+  $('settingsNote').hidden=!restart;
+  modal.querySelector('[data-act="applySettings"]').textContent=restart?'Start new round':'Save settings';
+}
+function reportPlayerError(input, label, message) {
+  label.hidden=!message;
+  label.textContent=message;
+  input.setAttribute('aria-invalid',String(!!message));
+  if(message) { input.setAttribute('aria-describedby',label.id); input.focus(); }
+}
+function showPlayerMenu() {
+  playerMenuDraft={name:$('nickname').value,mode:modal.querySelector('input[name="difficulty"]:checked').value,sound:$('sound').checked,motion:$('motion').checked};
+  const note='<p>Choose a program for a fresh round. Each player keeps their own best scores '+(storage.sessionOnly?'for this session.':'on this browser.')+'</p>';
+  const fields='<div class="profile-fields"><label for="playerSelect">Player</label><select id="playerSelect" data-initial><option value="">New player</option></select><div class="new-name-row" id="newNameRow"><label for="newName">New nickname <small>(optional)</small></label><input id="newName" type="text" maxlength="20" autocomplete="off" placeholder="Leave blank to play as Guest"></div><p class="profile-error" id="playerError" role="alert" hidden></p></div>';
+  const buttons='<div class="modal-buttons">'+action('close','Cancel')+action('changePlayer','Start new player',true)+'</div>';
+  openDialog('players',wrap('Change player',note+fields+buttons));
+  for(const player of relayPlayers.list()) {
+    if(player.id!==relayPlayers.id) $('playerSelect').add(new Option(player.name,player.id));
+  }
+}
+function switchPlayer() {
+  const existing=$('playerSelect').value;
+  const error=relayPlayers.changePlayer(existing,$('newName').value);
+  if(error){reportPlayerError(existing?$('playerSelect'):$('newName'),$('playerError'),error);return;}
+  dismissDialog();cancelDrag();stopAnimations();holds.clear();
+  round=null;playerMenuDraft=null;
+  document.body.dataset.state='choose';
+  arena.removeAttribute('data-held');$('countLayer').hidden=true;
+  window.scrollTo(0,0);
+  showPicker();
+}
 function applySettings() {
   const mode=modal.querySelector('input[name="difficulty"]:checked').value;
   const restart=changesCurrentMode(mode), wasSoundOn=soundOn;
+  const nameError=relayPlayers.rename($('nickname').value);
+  if(nameError){reportPlayerError($('nickname'),$('nicknameError'),nameError);return;}
+  if(round){savePlacement();renderLeaderboard();}
   soundOn=$('sound').checked;
   motionSetting=$('motion').checked;
   preferredMode=mode;
@@ -617,15 +697,24 @@ function requestRound(app,mode,reviewIds=null,origin=mode) {
 }
 $('changeProgram').addEventListener('click',showPicker);
 $('settings').addEventListener('click',()=>showSettings());
+$('editPlayer').addEventListener('click',()=>showSettings(false,true));
 $('hint').addEventListener('click',useHint);
 $('guide').addEventListener('click',()=>showGuide());
 $('pause').addEventListener('click',showPause);
 $('restart').addEventListener('click',()=>requestRound(round.app,round.mode,round.review?[...round.active]:null,round.originMode));
 modal.addEventListener('change',e=>{
-  if(dialogKind!=='settings' || e.target.name!=='difficulty')return;
-  const restart=changesCurrentMode(e.target.value);
-  $('settingsNote').hidden=!restart;
-  modal.querySelector('[data-act="applySettings"]').textContent=restart?'Start new round':'Save settings';
+  if(dialogKind==='settings' && e.target.name==='difficulty') updateSettingsAction(e.target.value);
+  if(dialogKind==='players' && e.target.id==='playerSelect') {
+    const returning=!!e.target.value;
+    $('newNameRow').hidden=returning;
+    $('playerError').hidden=true;
+    modal.querySelector('[data-act="changePlayer"]').textContent=returning?'Switch player':'Start new player';
+  }
+});
+modal.addEventListener('keydown',e=>{
+  if(e.key!=='Enter' || e.isComposing || e.repeat)return;
+  if(e.target.id==='nickname'){e.preventDefault();applySettings();}
+  if(e.target.id==='newName'){e.preventDefault();switchPlayer();}
 });
 modal.addEventListener('cancel',e=>{e.preventDefault();closeDialog();});
 modal.addEventListener('click',e=>{
@@ -653,6 +742,9 @@ modal.addEventListener('click',e=>{
   switch(btn.dataset.act) {
     case 'close':closeDialog();break;
     case 'settings':showSettings(true);break;
+    case 'playerSettings':showSettings(true,true);break;
+    case 'players':showPlayerMenu();break;
+    case 'changePlayer':switchPlayer();break;
     case 'guide':showGuide(true);break;
     case 'applySettings':applySettings();break;
     case 'restart':requestRound(round.app,round.mode,round.review?[...round.active]:null,round.originMode);break;
@@ -676,6 +768,14 @@ document.addEventListener('keydown',e=>{
   if(k==='escape' && round.selected && round.phase==='playing'){e.preventDefault();clearPick();}
 });
 document.addEventListener('visibilitychange',()=>{if(round){cancelDrag();hold('hidden',document.hidden);}});
+window.addEventListener('storage',e=>{
+  if(!storage.changedRankings(e.key))return;
+  renderLeaderboard();
+  if(dialogKind==='picker') {
+    const player=modal.querySelector('.picker-player span');
+    if(player)player.textContent=relayPlayers.name?'Playing as '+relayPlayers.name:'Set nickname';
+  }
+});
 if('ResizeObserver' in window)new ResizeObserver(()=>layoutTiles()).observe(arena);
 else window.addEventListener('resize',layoutTiles);
 showPicker();requestAnimationFrame(tick);

@@ -7,7 +7,7 @@
 <meta name="description" content="Choose an Adobe program, study its toolbar, and rebuild it from memory in CurioForge Toolbar Relay.">
 <title>Toolbar Relay · CurioForge</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23222426'/%3E%3Cpath d='m4 11 12-6 12 6-12 6zm0 6 12 6 12-6M4 22l12 6 12-6' fill='none' stroke='%239adecf' stroke-width='2.5' stroke-linejoin='round'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css?v=04a08022">
+<link rel="stylesheet" href="style.css?v=62c33c2d">
 </head>
 <body data-state="choose">
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
@@ -30,6 +30,8 @@
   <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 22 20H2zM12 9v4m0 3v.5"/></symbol>
   <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
   <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M7 3h10v6a5 5 0 0 1-10 0zM7 5H3v2a4 4 0 0 0 4 4m10-6h4v2a4 4 0 0 1-4 4m-5 3v4m-5 3h10m-8-3h6"/></symbol>
+  <symbol id="i-player" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.7"/><path d="M4.5 21v-2.2c0-3.2 3.3-5.4 7.5-5.4s7.5 2.2 7.5 5.4V21"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="m14.5 5.5 4 4M4 20l4.8-1.1L20 7.7a2.8 2.8 0 0 0-4-4L4.9 14.9z"/></symbol>
   <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 5h12M9 12h12M9 19h12M3 5h.1M3 12h.1M3 19h.1" stroke-width="2.3"/></symbol>
 
   <symbol id="i-brand" viewBox="0 0 28 28"><path d="m2.5 8.8 11.5-6 11.5 6-11.5 6z" fill="#a2e0d2" stroke="none"/><path d="m3 14 11 5.8L25 14M3 19.4 14 25l11-5.6" fill="none" stroke="#91d4c5" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.25"/></symbol>
@@ -82,10 +84,32 @@
       <div class="board-actions"><button id="pause" type="button" class="mini-button" aria-label="Pause round" title="Pause round"><svg class="ic" aria-hidden="true"><use href="#i-pause"/></svg></button><button id="restart" type="button" class="mini-button" aria-label="Restart round" title="Restart round"><svg class="ic" aria-hidden="true"><use href="#i-restart"/></svg></button></div>
     </section>
   </section>
+  <aside class="leaderboard" aria-labelledby="leaderTitle">
+    <header class="leader-heading">
+      <span class="trophy-icon"><svg class="ic" aria-hidden="true"><use href="#i-trophy"/></svg></span>
+      <div><h2 id="leaderTitle">Leaderboard</h2><p id="leaderContext"></p></div>
+    </header>
+    <div class="rank-scroll" id="rankScroll" tabindex="0" role="region" aria-label="Scrollable player rankings">
+      <table id="rankTable" aria-labelledby="leaderTitle leaderContext" hidden>
+        <thead><tr><th scope="col">Rank</th><th scope="col">Player</th><th scope="col" title="Most tools placed">Tools</th><th scope="col" title="Time to reach this tool count">Time</th></tr></thead>
+        <tbody id="rankRows"></tbody>
+      </table>
+      <p id="emptyRanks">Add a nickname to join this leaderboard.</p>
+    </div>
+    <footer class="leader-footer">
+      <div class="leader-player">
+        <svg class="ic" aria-hidden="true"><use href="#i-player"/></svg>
+        <div><small>Playing as</small><strong id="playingAs">Guest</strong></div>
+        <button id="editPlayer" class="mini-button" type="button" aria-label="Player settings" title="Player settings"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg></button>
+      </div>
+      <p id="leaderScope">Personal bests on this browser</p>
+    </footer>
+  </aside>
 </main>
 <div id="announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 <dialog id="dialog" class="dialog" aria-labelledby="dialogTitle"><div id="dialogContent"></div></dialog>
 <script src="decks.js"></script>
-<script src="game.js?v=891508eb"></script>
+<script src="players.js?v=47efb233"></script>
+<script src="game.js?v=c92f5d74"></script>
 </body>
 </html>
