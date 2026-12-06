@@ -27,7 +27,7 @@ const holds = new Set();
 const arena = $('arena'), dock = $('dock'), blocks = $('blocks'), slots = $('slots'), modal = $('dialog');
 const icon = id => `<svg class="ic" aria-hidden="true"><use href="#i-${id}"/></svg>`;
 const escapeText = text => String(text).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const glyph = tool => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${tool.svg}</svg>`;
+const glyph = tool => '<svg class="adobe-tool" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><use href="#'+tool.symbol+'"/></svg>';
 const timeText = seconds => Math.floor(seconds/60) + ':' + String(seconds%60).padStart(2,'0');
 const clamp = (value,min,max) => Math.max(min,Math.min(max,value));
 const now = () => performance.now();
@@ -564,6 +564,7 @@ function dismissDialog() {
   modal.close();dialogKind='';returnToPicker=false;pendingChange=null;hold('dialog',false);
 }
 function closeDialog() {
+  if (dialogKind==='tool-reference') {leaveReference();return;}
   if(dialogKind==='players') {
     const draft=playerMenuDraft;
     showSettings(returnToPicker,true,draft);
@@ -606,7 +607,7 @@ function showReview(filtered=true) {
     return `<li id="review-${t.id}" tabindex="-1"><span class="tool-sample">${glyph(t)}</span><div><strong>${escapeText(t.name)}</strong><small>${coords(t)} · ${status}</small><p>${escapeText(t.use)}</p></div>${t.key?'<kbd>'+escapeText(t.key)+'</kbd>':''}</li>`;
   }).join('');
   const html=`<div class="filter-bar"><button data-act="reviewMissed" aria-pressed="${filtered}">Practice list (${marked.size})</button><button data-act="reviewAll" aria-pressed="${!filtered}">Full layout (${s.pack.tools.length})</button></div><div class="review-layout">${visual}<div>${rows?'<ol class="review-list">'+rows+'</ol>':'<p>You placed every tool independently on the first try.</p>'}</div></div><div class="modal-buttons">${action('results','Back to results',true)}</div>`;
-  openDialog('review',wrap('Toolbar review',html,icon('book')+escapeText(s.pack.name)+' · '+escapeText(s.pack.preset)),true);
+  openDialog('review',wrap('Toolbar review',html.replace('<div class="modal-buttons">','<div class="modal-buttons">'+action('reference','All tools &amp; flyouts')),icon('book')+escapeText(s.pack.name)+' · '+escapeText(s.pack.preset)),true);
 }
 function showGuide(fromPicker=false) {
   returnToPicker=fromPicker;
@@ -615,23 +616,23 @@ function showGuide(fromPicker=false) {
   const about=s?'<details><summary>About this toolbar</summary><p>'+escapeText(s.pack.note)+'</p><p>Each slot represents one visible tool group. A small corner triangle marks a group with more tools in the Adobe application.</p><ul>'+sources+'</ul></details>':'';
   const leaderboardHelp='<details><summary>Players and leaderboard</summary><p>Add a nickname in Settings to join. Each program and difficulty has its own board. Players who place more tools rank higher. A tie goes to the player who reached that count sooner. Equal counts and times are listed alphabetically.</p><p>Personal bests update with each correct placement in a full-board round. Guest rounds and targeted practice are unranked. Choose New or returning player in Settings when you pass the game to someone else.</p></details>';
   const content='<ol class="guide-steps"><li><span><strong>Study the toolbar.</strong> Read the instructions in the game header. During 3 and 2, study the tools in their slots. They jump and scatter on 1. When GO appears, the clock starts and you can place tools immediately.</span></li><li><span><strong>Rebuild it.</strong> Drag a tool to its original slot, or tap the tool and then the slot. Tool focus shows its name, shortcut, and use.</span></li><li><span><strong>Use a hint.</strong> The Hint button in the toolbar header highlights a tool’s slot. You start with three hints. For every three unhinted placements, you earn one back if there’s room.</span></li></ol>'+leaderboardHelp+'<details><summary>Keyboard controls</summary><p>Tab to a tool. Browse tools with the arrow keys. Press Enter or Space to select one, use the arrows to reach a slot, and press Enter or Space to place it. Escape returns to the tools. H uses a hint. P pauses.</p></details>'+about+'<div class="modal-buttons">'+action('close',fromPicker?'Back to programs':'Back to game',true,true)+'</div>';
-  const refs=s ? [...new Set(RELAY_GROUPS[s.app].flatMap(group=>group.source))].map(url=>{
+  const refs=s ? [...new Set(s.pack.sources.map(source=>source.url))].map(url=>{
     const title=decodeURIComponent(url.split('/').pop().replace(/\.html$/,'').replace(/-/g,' '));
     return '<li><a target="_blank" rel="noopener noreferrer" href="'+escapeText(url)+'">'+escapeText(title)+'</a></li>';
   }).join('') : '';
   const learningGuide='<details open><summary>Hidden Tools, Tool Match, and Mixed Review</summary><p>Open a marked toolbar group by clicking, holding, tapping, or pressing Enter. Choose the member for the task. To rebuild a flyout, select or drag its members into the tray and choose Check flyout.</p><p>In Tool Match, identify an icon, its name or use, and its default keyboard shortcut. Press the key or select it on screen. Shared-key questions name the tools together. P pauses outside a shortcut question. The Pause button always works.</p><p>Mixed Review chooses 10 questions for this program and player. It revisits missed steps individually. First-try accuracy determines rank in each activity and difficulty, with active time breaking ties. You can retry or show an answer, then practice missed steps after the round. Reading a solved step pauses the clock.</p></details>';
   const sourceGuide='<details><summary>Activity references and photo credit</summary><ul>'+refs+'<li><a target="_blank" rel="noopener noreferrer" href="https://commons.wikimedia.org/wiki/File:Stop_sign_us.jpg">Stop sign photograph by Dori, public domain</a></li></ul></details>';
-  openDialog('guide',wrap('How to play',learningGuide+content.replace('<div class="modal-buttons">',sourceGuide+'<div class="modal-buttons">')));
+  openDialog('guide',wrap('How to play',learningGuide+content.replace('<div class="modal-buttons">',sourceGuide+'<div class="modal-buttons">'+(s&&!fromPicker?action('reference','All tools &amp; flyouts'):''))));
 }
 function showPicker() {
   returnToPicker=false;
   const cards=PROGRAMS.map((id,i)=>{
     const p=TOOLBARS[id];
-    return '<button type="button" class="program-choice" data-program="'+id+'" data-app="'+id+'" '+(i===0?'data-initial':'')+' aria-label="'+escapeText(p.name)+'"><span class="choice-info"><span class="app-chip" aria-hidden="true">'+p.badge+'</span><strong>'+escapeText(p.name)+'</strong><small>'+p.tools.length+' tools · '+p.cols+(p.cols===1?' column':' columns')+'</small></span><svg class="program-art" viewBox="0 0 100 70" aria-hidden="true"><use href="#art-'+id+'"/></svg></button>';
+    return '<button type="button" class="program-choice" data-program="'+id+'" data-app="'+id+'" '+(i===0?'data-initial':'')+' aria-label="'+escapeText(p.name)+'"><span class="choice-info"><span class="app-chip" aria-hidden="true">'+p.badge+'</span><strong>'+escapeText(p.name)+'</strong><small>'+p.all.size+' tools · '+p.flyoutCount+' flyouts'+'</small></span><svg class="program-art" viewBox="0 0 100 70" aria-hidden="true"><use href="#art-'+id+'"/></svg></button>';
   }).join('');
   const close=round?'<button class="mini-button modal-close" aria-label="Back to game" data-act="close">'+icon('close')+'</button>':'';
   const player='<button type="button" class="picker-player" data-act="playerSettings">'+icon('player')+'<span>'+(relayPlayers.name?'Playing as '+escapeText(relayPlayers.name):'Set nickname')+'</span></button>';
-  const content='<section class="picker"><div class="picker-intro">'+close+'<h2 id="dialogTitle">Which program would you like to review?</h2><p>Choose a program, then choose a review activity.</p></div><div class="program-grid">'+cards+'</div><div class="picker-footer"><div class="picker-context"><span class="current-difficulty">'+icon('timer')+'<span>'+MODES[preferredMode].name+'</span></span>'+player+'</div><div><button class="utility" data-act="settings">'+icon('sliders')+'Settings</button><button class="utility" data-act="guide">'+icon('help')+'How to play</button></div></div></section>';
+  const content='<section class="picker"><div class="picker-intro">'+close+'<h2 id="dialogTitle">Which program would you like to review?</h2><p>Choose a program to review its 2025 desktop tools.</p></div><div class="program-grid">'+cards+'</div><div class="picker-footer"><div class="picker-context"><span class="current-difficulty">'+icon('timer')+'<span>'+MODES[preferredMode].name+'</span></span>'+player+'</div><div><button class="utility" data-act="settings">'+icon('sliders')+'Settings</button><button class="utility" data-act="guide">'+icon('help')+'How to play</button></div></div></section>';
   openDialog('picker',content,true);
 }
 function showSettings(fromPicker=false,focusNickname=false,draft=null) {
@@ -733,6 +734,13 @@ function restartRound() {
 }
 $('changeProgram').addEventListener('click',showPicker);
 $('activities').addEventListener('click',()=>showActivities(round.app));
+$('browseTools').addEventListener('click',()=>showToolReference(round.app,'board'));
+modal.addEventListener('input',event=>{
+  if (dialogKind==='tool-reference' && ['toolSearch','flyoutsOnly'].includes(event.target.id)) {
+    referencePage.expanded.clear();
+    renderToolReference();
+  }
+});
 $('settings').addEventListener('click',()=>showSettings());
 $('editPlayer').addEventListener('click',()=>showSettings(false,true));
 $('hint').addEventListener('click',()=>round?.lesson?lessonView.reveal():useHint());
@@ -768,6 +776,16 @@ modal.addEventListener('click',e=>{
     if (round && round.phase!=='done' && !round.review && round.app===selectedApp && round.activity===id && round.mode===preferredMode) {dismissDialog();return;}
     requestRound(selectedApp,preferredMode,null,preferredMode,id);return;
   }
+  const expand=e.target.closest('[data-entire-flyout]');
+  if (expand) {
+    const id=expand.dataset.entireFlyout;
+    referencePage.expanded.add(id);
+    renderToolReference();
+    modal.querySelector('[data-practice-group="'+id+'"]')?.closest('details')?.querySelector('summary')?.focus({preventScroll:true});
+    return;
+  }
+  const drill=e.target.closest('[data-practice-group],[data-practice-tool]');
+  if (drill) {practiceReference(drill.dataset.practiceGroup||drill.dataset.practiceTool,!!drill.dataset.practiceGroup);return;}
   const reference=e.target.closest('[data-review-tool]');
   if(reference){
     const itemId='review-'+reference.dataset.reviewTool;
@@ -779,6 +797,7 @@ modal.addEventListener('click',e=>{
   const btn=e.target.closest('[data-act]');if(!btn)return;
   switch(btn.dataset.act) {
     case 'close':closeDialog();break;
+    case 'reference':showToolReference(dialogKind==='activities'?selectedApp:round.app,dialogKind);break;
     case 'settings':showSettings(true);break;
     case 'playerSettings':showSettings(true,true);break;
     case 'players':showPlayerMenu();break;
@@ -822,6 +841,68 @@ window.addEventListener('storage',e=>{
 });
 if('ResizeObserver' in window)new ResizeObserver(()=>layoutTiles()).observe(arena);
 else window.addEventListener('resize',layoutTiles);
+let referencePage=null;
+function showToolReference(app,from) {
+  const pack=TOOLBARS[app];
+  referencePage={app,from,expanded:new Set()};
+  const controls='<div class="reference-controls"><label for="toolSearch">Find a tool or shortcut</label><input type="search" id="toolSearch" autocomplete="off" placeholder="Search tools" data-initial><label class="reference-filter"><input type="checkbox" id="flyoutsOnly"> Flyouts only</label></div>';
+  const detail='<p class="reference-description">'+escapeText(pack.version)+' · '+escapeText(pack.preset)+' · '+pack.all.size+' tools · '+pack.flyoutCount+' flyouts</p>';
+  const sourceList=pack.sources.map(source=>'<li><a href="'+escapeText(source.url)+'" target="_blank" rel="noopener noreferrer">'+escapeText(source.title)+'</a></li>').join('');
+  const sources='<details class="reference-sources"><summary>About this toolbar and its artwork</summary><p>'+escapeText(pack.note)+'</p><ul>'+sourceList+'</ul></details>';
+  const buttons='<div class="modal-buttons">'+action('close',from==='activities'?'Back to activities':from==='review'?'Back to toolbar review':from==='guide'?'Back to guide':'Back to game',true)+'</div>';
+  const body='<div data-app="'+app+'">'+detail+controls+'<p id="referenceCount" aria-live="polite"></p><div class="reference-list" id="referenceList"></div>'+sources+buttons+'</div>';
+  openDialog('tool-reference',wrap(escapeText(pack.name)+' tools &amp; flyouts',body),true);
+  renderToolReference();
+}
+function renderToolReference() {
+  const {app}=referencePage,pack=TOOLBARS[app],cat=relayLearning.catalog(app);
+  const search=$('toolSearch').value.trim().toLowerCase(),only=$('flyoutsOnly').checked;
+  const shortcuts=tool=>[tool.key,...(tool.alternateKeys||[])].filter(Boolean);
+  const matches=tool=>tool.name.toLowerCase().includes(search)||shortcuts(tool).some(key=>key.toLowerCase()===search);
+  const thumb=tool=>'<span class="ref-thumb">'+glyph(tool)+'</span>';
+  const keys=tool=>shortcuts(tool).map(k=>'<kbd>'+escapeText(k)+'</kbd>').join(' ');
+  const condition=tool=>tool.availability?'<span class="ref-condition">'+escapeText(tool.availability)+'</span>':'';
+  function toolRow(tool,individual) {
+    const drill=individual?'<button type="button" class="ref-practice" data-practice-tool="'+tool.id+'">Practice tool</button>':'';
+    const source='<a class="ref-thumb" href="'+escapeText(tool.artSource)+'" target="_blank" rel="noopener noreferrer" aria-label="View artwork source for '+escapeText(tool.name)+'" title="View artwork source">'+glyph(tool)+'</a>';
+    return '<li'+(search&&matches(tool)?' class="ref-found"':'')+'>'+source+'<div class="ref-copy"><strong>'+escapeText(tool.name)+'</strong><p>'+escapeText(tool.use)+'</p>'+condition(tool)+drill+'</div><div class="ref-keys">'+keys(tool)+'</div></li>';
+  }
+  function section(groups,label) {
+    const rows=groups.map(group=>{
+      const parent=cat.tools.get(group.parent),hasFlyout=group.children.length>1;
+      if ((only&&!hasFlyout)||(search&&!group.children.some(matches))) return '';
+      if (!hasFlyout) return '<div class="ref-single"><ul>'+toolRow(parent,true)+'</ul></div>';
+      const filtered=search&&!matches(parent)&&!referencePage.expanded.has(group.parent);
+      const shown=filtered?group.children.filter(matches):group.children;
+      const entries=shown.map(tool=>toolRow(tool,false)).join('');
+      const allMembers=shown.length<group.children.length?'<button type="button" class="ref-practice group-practice" data-entire-flyout="'+group.parent+'">Show all '+group.children.length+' tools</button>':'';
+      return '<details class="ref-group" '+(search?'open':'')+'><summary>'+thumb(parent)+'<strong>'+escapeText(parent.name)+'</strong><span>'+group.children.length+' tools</span></summary><ul>'+entries+'</ul>'+allMembers+'<button type="button" class="ref-practice group-practice" data-practice-group="'+group.parent+'">Practice this flyout</button></details>';
+    }).filter(Boolean);
+    return rows.length?'<section><h3>'+label+'</h3>'+rows.join('')+'</section>':'';
+  }
+  const board=pack.groups.filter(group=>group.slot!==null);
+  const extra=pack.groups.filter(group=>group.slot===null);
+  $('referenceList').innerHTML=section(board,'Toolbar order')+section(extra,pack.extraLabel||'Additional tools');
+  if (!$('referenceList').childElementCount) $('referenceList').innerHTML='<p class="reference-empty">No tools match this search.</p>';
+  const count=search?pack.groups.filter(g=>!only||g.children.length>1).flatMap(g=>g.children).filter(matches).length:0;
+  $('referenceCount').textContent=search?count+(count===1?' matching tool':' matching tools'):only?pack.flyoutCount+' flyouts':'';
+}
+function leaveReference() {
+  const {app,from}=referencePage;
+  referencePage=null;
+  if (from==='activities') {showActivities(app);return;}
+  if (from==='review') {showReview(false);return;}
+  if (from==='guide') {showGuide();return;}
+  dismissDialog();
+  $('browseTools').focus({preventScroll:true});
+}
+function practiceReference(id,groupDrill) {
+  const {app}=referencePage,cat=relayLearning.catalog(app);
+  const skills=groupDrill ? [...cat.groups.get(id)].map(member=>({id:member,part:'member'})).concat({id,part:'stack'}) :
+    ['icon','name','use','key'].filter(part=>part!=='key'||cat.tools.get(id).key).map(part=>({id,part}));
+  requestRound(app,preferredMode,skills,preferredMode,groupDrill?'hidden':'match');
+}
+
 function showActivities(app) {
   selectedApp=app;
   returnToPicker=false;
@@ -830,7 +911,7 @@ function showActivities(app) {
     const resume=round && !round.review && round.phase!=='done' && round.app===app && round.mode===preferredMode && round.activity===id;
     return '<button type="button" class="activity-card" data-activity="'+id+'" '+(id==='rebuild'?'data-initial':'')+'><span class="activity-icon">'+icon(activity.icon)+'</span><span><strong>'+activity.name+'</strong><small>'+activity.description+'</small>'+(resume?'<em>Resume round</em>':'')+'</span></button>';
   }).join('');
-  const buttons='<div class="modal-buttons">'+action('programs','Back to programs')+(round?action('close','Back to game'):'')+'</div>';
+  const buttons='<div class="modal-buttons activity-footer">'+action('reference','All tools &amp; flyouts')+action('programs','Back to programs')+(round?action('close','Back to game'):'')+'</div>';
   const title='<span class="app-chip" data-app="'+app+'">'+p.badge+'</span> '+escapeText(p.name)+' · '+MODES[preferredMode].name;
   openDialog('activities',wrap('What would you like to practice?','<div class="activity-cards">'+cards+'</div>'+buttons,title,!!round),true);
 }

@@ -7,7 +7,7 @@
 <meta name="description" content="Practice Adobe tool groups, icons, shortcuts, and toolbar layouts in CurioForge Toolbar Relay.">
 <title>Toolbar Relay · CurioForge</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23222426'/%3E%3Cpath d='m4 11 12-6 12 6-12 6zm0 6 12 6 12-6M4 22l12 6 12-6' fill='none' stroke='%239adecf' stroke-width='2.5' stroke-linejoin='round'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css?v=931d7291">
+<link rel="stylesheet" href="style.css?v=99bf6d5f">
 </head>
 <body data-state="choose">
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
@@ -45,7 +45,7 @@
   <symbol id="art-illustrator" viewBox="0 0 100 70"><g fill="none" stroke="currentColor"><path d="M15 54C31 54 33 17 54 17s14 34 33 34" stroke-width="2.3"/><path d="m31 17 45 .2M17 54h15" stroke-width="1.2" opacity=".65"/><g stroke-width="1.4" fill="var(--art-ink)"><circle cx="32" cy="17" r="2.3"/><circle cx="76" cy="17" r="2.3"/><path d="M12 51h6v6h-6zm39-37h6v6h-6zm33 34h6v6h-6z"/></g></g></symbol>
   <symbol id="art-indesign" viewBox="0 0 100 70"><g fill="none" stroke="currentColor" stroke-width="1.3"><path d="M17 15h32l3 2 3-2h30v40H55l-3 1.5-3-1.5H17z"/><path d="M52 17v38M22 19h23v14H22zM22 33l23-14m-23 0 23 14" opacity=".75"/><g stroke-width="2"><path d="M22 39h23m-23 5h23m-23 5h14M58 23h19m-19 6h21" opacity=".8"/></g><path d="M58 35h21v14H58z" fill="currentColor" opacity=".28"/></g></symbol>
   <symbol id="art-premiere" viewBox="0 0 100 70"><g fill="none" stroke="currentColor" stroke-width="1.3"><path d="M15 18h73M15 56h73" opacity=".5"/><path d="M19 13v5m9-3v3m9-3v3m9-3v3m9-3v3m9-3v3m9-3v3m9-3v3" opacity=".8"/><g fill="currentColor" fill-opacity=".18"><path d="M20 26h22v8H20zm26 0h32v8H46zM27 39h33v8H27zm36 0h17v8H63z"/></g><path d="m52 12 4 0v5l-4 5-4-5v-5z" fill="currentColor"/><path d="M52 20v38" stroke-width="1.8"/></g></symbol>
-</defs></svg>
+</defs><defs id="toolGlyphs"></defs></svg>
 <header class="top">
   <div class="top-inner">
     <div class="identity"><span class="brand"><svg class="brand-mark" aria-hidden="true"><use href="#i-brand"/></svg><strong>CurioForge</strong></span><span class="brand-divider" aria-hidden="true">/</span><h1>Toolbar Relay</h1></div>
@@ -83,7 +83,7 @@
     <section class="inspector" aria-labelledby="focusTitle">
       <div class="inspector-label"><svg class="ic" aria-hidden="true"><use href="#i-focus"/></svg><h2 id="focusTitle">Tool focus</h2></div>
       <div id="focusBody" class="focus-body"></div>
-      <div class="board-actions"><button id="pause" type="button" class="mini-button" aria-label="Pause round" title="Pause round"><svg class="ic" aria-hidden="true"><use href="#i-pause"/></svg></button><button id="restart" type="button" class="mini-button" aria-label="Restart round" title="Restart round"><svg class="ic" aria-hidden="true"><use href="#i-restart"/></svg></button></div>
+      <div class="board-actions"><button id="browseTools" type="button" class="mini-button reference-button" aria-label="All tools and flyouts" title="All tools and flyouts"><svg class="ic" aria-hidden="true"><use href="#i-book"/></svg><span>All tools</span></button><button id="pause" type="button" class="mini-button" aria-label="Pause round" title="Pause round"><svg class="ic" aria-hidden="true"><use href="#i-pause"/></svg></button><button id="restart" type="button" class="mini-button" aria-label="Restart round" title="Restart round"><svg class="ic" aria-hidden="true"><use href="#i-restart"/></svg></button></div>
     </section>
   </section>
   <aside class="leaderboard" aria-labelledby="leaderTitle">
@@ -110,11 +110,15 @@
 </main>
 <div id="announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 <dialog id="dialog" class="dialog" aria-labelledby="dialogTitle"><div id="dialogContent"></div></dialog>
-<script src="decks.js?v=ceafbf30"></script>
+<script src="decks.js?v=3780d2be"></script>
+<script src="assets/2025/photoshop.js?v=c306962d"></script>
+<script src="assets/2025/illustrator.js?v=e15d8f18"></script>
+<script src="assets/2025/indesign.js?v=725b3ee8"></script>
+<script src="assets/2025/premiere.js?v=50cc5cc0"></script>
 <script src="players.js?v=bcde579c"></script>
-<script src="lesson-data.js?v=83e16bce"></script>
-<script src="learning.js?v=80e365ff"></script>
-<script src="lesson-view.js?v=04f9b3b7"></script>
-<script src="game.js?v=590937bc"></script>
+<script src="lesson-data.js?v=cba1a0d6"></script>
+<script src="learning.js?v=337eaedc"></script>
+<script src="lesson-view.js?v=6656f530"></script>
+<script src="game.js?v=394a46ad"></script>
 </body>
 </html>

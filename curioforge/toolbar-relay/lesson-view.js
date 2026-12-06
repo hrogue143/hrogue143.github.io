@@ -2,44 +2,6 @@
 
 function createRelayLessonView({area,focus,escapeText:esc,glyph,state,update,onAnswer,onNext}) {
   const L = relayLearning;
-  const iconDescriptions = {
-    selection:'Dark arrow with a light outline', 'direct-selection':'White arrow with a dark outline',
-    'group-selection':'White arrow with a small plus', 'magic-wand':'Diagonal wand with sparkles',
-    lasso:'Loop of rope with a loose tail', pen:'Pointed pen nib', curvature:'Pen nib beside a curve',
-    type:'Capital T', 'horizontal-type':'Capital T', 'vertical-type':'Capital T with a downward arrow',
-    'line-segment':'Single diagonal line', line:'Single diagonal line', rectangle:'Outlined rectangle',
-    paintbrush:'Diagonal paintbrush', brush:'Diagonal paintbrush', shaper:'Pencil beside a circular stroke',
-    eraser:'Tilted eraser', rotate:'Curved arrow', scale:'Two differently sized rectangles',
-    width:'A curved stroke with varying thickness', 'free-transform':'Bounding box with a pointer',
-    'shape-builder':'Overlapping shapes with a pointer', 'perspective-grid':'Grid lines converging in perspective',
-    mesh:'A bent rectangular grid', gradient:'Shaded rectangle', 'gradient-swatch':'Rectangle fading from dark to light',
-    dimension:'A line with measurement marks', eyedropper:'Angled pipette', blend:'Square beside overlapping circles',
-    'symbol-sprayer':'Spray can', 'column-graph':'Vertical bars', artboard:'Board with corner marks',
-    slice:'Angled blade', hand:'Open hand', 'objects-on-path':'Small rectangles following a curved line',
-    zoom:'Magnifying glass', 'add-anchor-point':'Pen nib with a plus', 'delete-anchor-point':'Pen nib with a minus',
-    'anchor-point':'Angle formed by two straight lines', 'rounded-rectangle':'Rectangle with rounded corners',
-    ellipse:'Oval outline', polygon:'Multi-sided outline', star:'Five-pointed star', flare:'Sparkle with two aligned rings',
-    arc:'Curved line', spiral:'Spiral line', 'rectangular-grid':'Rectangle divided into rows and columns',
-    'polar-grid':'Circle divided into rings and spokes', scissors:'Two scissor blades and finger loops', knife:'Slanted knife blade',
-    move:'Cross of directional arrows', 'rectangular-marquee':'Dashed rectangle', 'object-selection':'Dotted border and pointer',
-    crop:'Overlapping right angles', frame:'Rectangle crossed by two diagonals', 'spot-healing-brush':'Bandage',
-    'clone-stamp':'Rubber stamp', 'history-brush':'Brush beside a curved arrow', blur:'Droplet',
-    dodge:'Oval on the end of a stick', 'path-selection':'Dark arrow', 'polygonal-lasso':'Angular rope outline with a tail',
-    'magnetic-lasso':'Rope loop with a small magnet', 'selection-brush':'Brush over a dotted selection',
-    'elliptical-marquee':'Dashed oval', 'single-row-marquee':'Horizontal line of dashes',
-    'single-column-marquee':'Vertical line of dashes', 'quick-selection':'Brush touching a dotted selection edge',
-    'background-eraser':'Eraser with scissors', 'magic-eraser':'Eraser with a sparkle', burn:'Curled hand', sponge:'Porous sponge',
-    page:'Page outline with a pointer', gap:'Horizontal double arrow between two bars', 'content-collector':'Arrow dropping into a tray',
-    pencil:'Slanted pencil', 'rectangle-frame':'Rectangle with an X', 'gradient-feather':'Dark rectangle fading to a checkerboard',
-    note:'Lined note with a folded corner', 'type-on-a-path':'T along a curve', 'ellipse-frame':'Oval with an X',
-    'polygon-frame':'Multi-sided frame with an X', shear:'Slanted parallelogram',
-    'track-select-forward':'Arrow pointing right inside a dotted border',
-    'track-select-backward':'Arrow pointing left inside a dotted border', 'ripple-edit':'Trim bracket with a single directional arrow',
-    razor:'Angled razor blade', slip:'Small rectangle between two vertical bars and arrowheads',
-    'generative-extend':'Purple clip, arrow, and sparkle', 'rolling-edit':'Opposed trim arrows at a central edit line',
-    'rate-stretch':'Double-ended arrow below a row of graduated strokes', remix:'Musical note with a zigzag', slide:'Horizontal arrow crossing a rectangle'
-  };
-  const describeIcon=(app,t)=>app==='premiere'&&t.id==='selection'?'Light arrow pointer':iconDescriptions[t.id];
   const rim = [[30.73,3.66],[69.25,2.20],[97.05,28.68],[97.55,68.42],[69.98,97.41],[30.87,97.75],[4,70.31],[4.07,31.77]];
   const dot = (p,r) => '<circle cx="'+p[0]+'" cy="'+p[1]+'" r="'+r+'"/>';
   function sign(tracing) {
@@ -78,7 +40,7 @@ function createRelayLessonView({area,focus,escapeText:esc,glyph,state,update,onA
     return tool.prompt || tool.use;
   }
   function visual(s,part,tool) {
-    if (part==='name' || part==='use' || part==='stack') return '<div class="lesson-sample" role="img" aria-label="'+esc(describeIcon(s.app,tool))+'">'+glyph(tool)+'</div>';
+    if (part==='name' || part==='use' || part==='stack') return '<div class="lesson-sample" role="img" aria-label="'+esc(tool.description)+'">'+glyph(tool)+'</div>';
     if (part==='key') {
       const items=L.context(s).shared;
       if (items.length) return '<div class="shared-keys">'+items.map(t=>'<span>'+glyph(t)+esc(t.name)+'</span>').join('')+'</div>';
@@ -90,21 +52,32 @@ function createRelayLessonView({area,focus,escapeText:esc,glyph,state,update,onA
   }
   function rail(s) {
     const {pack,groups}=s.cat, bySlot=new Map(pack.tools.map(t=>[t.slot,t])), n=Math.max(...bySlot.keys())+1;
+    const current=L.stage(s);
+    const selectedGroup=current.part==='member' && s.solved ? L.context(s).parent : null;
     let out='';
     for (let i=0;i<n;i++) {
       const t=bySlot.get(i);
       if (!t) {out+='<i></i>';continue;}
+      const face=t.id===selectedGroup?current.tool:t;
       const attr=' class="rail-tool'+(s.open===t.id?' active':'')+'"';
-      out+=groups.has(t.id)?'<button type="button"'+attr+' data-parent="'+esc(t.id)+'" aria-expanded="'+(s.open===t.id)+'" title="'+esc(t.name)+' group" aria-label="'+esc(t.name)+' group">'+glyph(t)+'<i></i></button>':'<span class="rail-tool inactive" aria-hidden="true">'+glyph(t)+'</span>';
+      out+=groups.has(t.id)?'<button type="button"'+attr+' data-parent="'+esc(t.id)+'" aria-expanded="'+(s.open===t.id)+'" title="'+esc(t.name)+' group" aria-label="'+esc(t.name)+' group">'+glyph(face)+'<i></i></button>':'<span class="rail-tool inactive" aria-hidden="true">'+glyph(t)+'</span>';
     }
-    return '<div class="learn-rail" style="--rail-cols:'+pack.cols+'" role="group" aria-label="'+esc(pack.name)+' toolbar groups"><span class="rail-grip" aria-hidden="true">«</span><div>'+out+'</div></div>';
+    const extra=pack.groups.filter(g=>g.slot===null && groups.has(g.parent));
+    const drawer=extra.length?'<details class="rail-drawer" '+(extra.some(g=>g.parent===s.open)?'open':'')+'><summary aria-label="Additional tool groups">•••</summary>'+extra.map(g=>{
+      const t=s.cat.tools.get(g.parent);
+      return '<button type="button" class="rail-tool" data-parent="'+t.id+'" aria-label="'+esc(t.name)+' group">'+glyph(t)+'</button>';
+    }).join('')+'</details>':'';
+    return '<div class="learn-rail" style="--rail-cols:'+pack.cols+'" role="group" aria-label="'+esc(pack.name)+' toolbar groups"><span class="rail-grip" aria-hidden="true">«</span><div>'+out+'</div>'+drawer+'</div>';
   }
   function flyout(s,part) {
     if (!s.open) return '<div class="fly-closed">Open a marked group to see its tools.</div>';
-    const group=s.cat.tools.get(s.open), ids=s.cat.groups.get(s.open);
+    const group=s.cat.tools.get(s.open), membership=s.cat.groups.get(s.open);
+    const {tool}=L.stage(s);
+    const ids=membership.filter(id=>!s.cat.tools.get(id).availability || !!tool.availability);
     return '<div class="flyout"><div class="fly-title">'+esc(group.name)+' group</div>'+ids.map(id=>{
       const t=s.cat.tools.get(id), select=part==='member'&&!s.solved && s.open===L.context(s).parent;
-      return select?'<button type="button" data-answer="'+esc(id)+'">'+glyph(t)+'<span>'+esc(t.name)+'</span></button>':'<div class="fly-item'+(part==='member'&&s.solved&&id===L.stage(s).tool.id?' correct':'')+'">'+glyph(t)+'<span>'+esc(t.name)+'</span></div>';
+      const body=glyph(t)+'<span>'+esc(t.name)+'</span>'+(t.key?'<kbd aria-hidden="true">'+esc(t.key)+'</kbd>':'');
+      return select?'<button type="button" data-answer="'+esc(id)+'" aria-label="'+esc(t.name)+'">'+body+'</button>':'<div class="fly-item'+(part==='member'&&s.solved&&id===tool.id?' correct':'')+'">'+body+'</div>';
     }).join('')+'</div>';
   }
   function answerChoices(s,part) {
@@ -121,7 +94,7 @@ function createRelayLessonView({area,focus,escapeText:esc,glyph,state,update,onA
       const right=s.solved && v===(part==='key'?tool.key:tool.id);
       const wrong=s.wrongId===v&&!s.solved;
       const body=part==='icon'?glyph(t):part==='key'?'<kbd>'+esc(v)+'</kbd>':esc(part==='name'?t.name:t.use);
-      const label=part==='icon'?' aria-label="Icon '+(i+1)+', '+esc(describeIcon(s.app,t))+'"':'';
+      const label=part==='icon'?' aria-label="Icon '+(i+1)+', '+esc(t.description)+'"':'';
       return '<button type="button" data-answer="'+esc(v)+'"'+label+' class="'+(right?'correct':wrong?'incorrect':'')+'" '+(s.solved?'disabled':'')+'>'+body+'</button>';
     }).join('')+'</div>';
   }
@@ -149,7 +122,8 @@ function createRelayLessonView({area,focus,escapeText:esc,glyph,state,update,onA
     const parts='<div class="step-trail" aria-label="Question steps">'+q.steps.map((p,i)=>'<span '+(i===s.step?'aria-current="step"':'')+'>'+esc(L.skills[p])+'</span>').join('<i aria-hidden="true">›</i>')+'</div>';
     const showCompare=tool.scene==='stop-sign'&&((part==='member'&&after)||s.wrongId==='magnetic-lasso');
     const notice=s.message?'<p class="answer-note '+(after || (!s.tried && !s.wrongId)?'passed':'retry')+'" role="status">'+esc(s.message)+'</p>':'';
-    const question='<div class="lesson-caption">'+esc(label+trail)+' <span>·</span> '+(s.index+1)+' / '+s.plan.length+'</div><h3 tabindex="-1" id="lessonPrompt">'+esc(lessonTitle(s,part,tool))+'</h3>'+visual(s,part,tool);
+    const condition=tool.availability?'<p class="lesson-condition">'+esc(tool.availability)+'</p>':'';
+    const question='<div class="lesson-caption">'+esc(label+trail)+' <span>·</span> '+(s.index+1)+' / '+s.plan.length+'</div><h3 tabindex="-1" id="lessonPrompt">'+esc(lessonTitle(s,part,tool))+'</h3>'+condition+visual(s,part,tool);
     const replies=isFly?flyout(s,part):answerChoices(s,part);
     area.innerHTML='<div class="learning-layout'+(isFly?' has-rail':'')+'">'+(isFly?rail(s):'')+'<div class="lesson-work">'+parts+'<div class="question-card">'+question+replies+notice+(showCompare?comparison():'')+(after && tool.scene==='stop-sign' && (part==='member'||part==='icon')?traceExercise(s):'')+(after?'<button type="button" class="primary-button lesson-next" data-next>'+next+' <span aria-hidden="true">→</span></button>':'')+'</div></div></div>';
     focus.innerHTML='<p class="focus-example">'+focusText(s,tool,part)+'</p>';
@@ -163,7 +137,7 @@ function createRelayLessonView({area,focus,escapeText:esc,glyph,state,update,onA
     const s=state();
     if (!s || s.solved || s.completed) return;
     const {tool,part}=L.stage(s), {parent,family}=L.context(s);
-    const right=part==='group'?value===parent:part==='stack'?family.length===s.picks.size&&family.every(id=>s.picks.has(id)):value===(part==='key'?tool.key:tool.id);
+    const right=part==='group'?value===parent:part==='stack'?family.length===s.picks.size&&family.every(id=>s.picks.has(id)):part==='key'?L.acceptsKey(tool,value):value===tool.id;
     L.grade(s,right,reveal);
     s.wrongId=right||reveal?null:value;
     if (part==='group' && (right||reveal)) s.open=parent;
@@ -235,6 +209,16 @@ function createRelayLessonView({area,focus,escapeText:esc,glyph,state,update,onA
       onNext(s.completed);if (!s.completed) render('#lessonPrompt');
     }
   });
+  area.addEventListener('keydown',event=>{
+    const menu=event.target.closest('.flyout');
+    if (!menu || !['ArrowUp','ArrowDown','Home','End'].includes(event.key)) return;
+    const items=[...menu.querySelectorAll('button')],index=items.indexOf(event.target);
+    if (index<0) return;
+    const offset=event.key==='ArrowUp'?-1:1;
+    const next=event.key==='Home'?0:event.key==='End'?items.length-1:(index+offset+items.length)%items.length;
+    event.preventDefault();
+    items[next].focus();
+  });
   area.addEventListener('dragstart',e=>{
     const chip=e.target.closest('[data-chip]');
     if (chip) e.dataTransfer.setData('text/plain',chip.dataset.chip);
@@ -247,7 +231,7 @@ function createRelayLessonView({area,focus,escapeText:esc,glyph,state,update,onA
   function keyboard(event) {
     const s=state();
     if (!s || s.completed || s.solved || L.stage(s).part!=='key') return false;
-    const key=L.keyFor(event);
+    const key=L.keyFor(event,L.stage(s).tool);
     if (!key) return false;
     event.preventDefault();submit(key);return true;
   }
