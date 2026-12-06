@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#202124">
-<meta name="description" content="Choose an Adobe program, study its toolbar, and rebuild it from memory in CurioForge Toolbar Relay.">
+<meta name="description" content="Practice Adobe tool groups, icons, shortcuts, and toolbar layouts in CurioForge Toolbar Relay.">
 <title>Toolbar Relay · CurioForge</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23222426'/%3E%3Cpath d='m4 11 12-6 12 6-12 6zm0 6 12 6 12-6M4 22l12 6 12-6' fill='none' stroke='%239adecf' stroke-width='2.5' stroke-linejoin='round'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css?v=62c33c2d">
+<link rel="stylesheet" href="style.css?v=931d7291">
 </head>
 <body data-state="choose">
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
@@ -51,6 +51,7 @@
     <div class="identity"><span class="brand"><svg class="brand-mark" aria-hidden="true"><use href="#i-brand"/></svg><strong>CurioForge</strong></span><span class="brand-divider" aria-hidden="true">/</span><h1>Toolbar Relay</h1></div>
     <nav class="top-actions" aria-label="Game controls">
       <button id="changeProgram" type="button" aria-label="Change program" title="Change program"><svg class="ic" aria-hidden="true"><use href="#i-programs"/></svg><span>Change program</span></button>
+      <button id="activities" type="button" aria-label="Choose activity" title="Choose activity"><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg><span>Activities</span></button>
       <button id="settings" type="button" aria-label="Settings" title="Settings"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg><span>Settings</span></button>
       <button id="guide" type="button" aria-label="How to play" title="How to play"><svg class="ic" aria-hidden="true"><use href="#i-help"/></svg><span>How to play</span></button>
     </nav>
@@ -65,9 +66,9 @@
         <span id="feedbackText">Choose a program to begin.</span>
       </div>
       <div class="board-tools">
-        <div class="meter"><small>Placed</small><strong><span id="placed">0</span><span class="denom"> / <span id="total">0</span></span></strong></div>
+        <div class="meter"><small id="progressLabel">Placed</small><strong><span id="placed">0</span><span class="denom"> / <span id="total">0</span></span></strong></div>
         <div class="meter clock" id="clockBox"><small id="clockLabel">Time left</small><strong id="clock">—</strong></div>
-        <button id="hint" type="button" class="hint-button" disabled aria-label="Use a hint"><svg class="ic" aria-hidden="true"><use href="#i-light"/></svg><span>Hint</span><b id="hintCount">3</b></button>
+        <button id="hint" type="button" class="hint-button" disabled aria-label="Use a hint"><svg class="ic" aria-hidden="true"><use href="#i-light"/></svg><span id="hintLabel">Hint</span><b id="hintCount">3</b></button>
       </div>
     </header>
     <div class="arena" id="arena" aria-label="Scattered tools and toolbar">
@@ -78,6 +79,7 @@
       <div id="dock" class="dock"><div class="dock-grip" aria-hidden="true"><svg><use href="#i-fold"/></svg></div><div id="slots" class="slots" role="group" aria-label="Toolbar slots"></div><div id="swatches" class="dock-foot" aria-hidden="true"></div></div>
       <div id="blocks" class="blocks" role="group" aria-label="Available tools"></div>
     </div>
+    <section id="lessonArea" class="lesson-area" aria-label="Review activity" hidden></section>
     <section class="inspector" aria-labelledby="focusTitle">
       <div class="inspector-label"><svg class="ic" aria-hidden="true"><use href="#i-focus"/></svg><h2 id="focusTitle">Tool focus</h2></div>
       <div id="focusBody" class="focus-body"></div>
@@ -91,7 +93,7 @@
     </header>
     <div class="rank-scroll" id="rankScroll" tabindex="0" role="region" aria-label="Scrollable player rankings">
       <table id="rankTable" aria-labelledby="leaderTitle leaderContext" hidden>
-        <thead><tr><th scope="col">Rank</th><th scope="col">Player</th><th scope="col" title="Most tools placed">Tools</th><th scope="col" title="Time to reach this tool count">Time</th></tr></thead>
+        <thead><tr><th scope="col">Rank</th><th scope="col">Player</th><th id="rankScoreLabel" scope="col" title="Most tools placed">Tools</th><th id="rankTimeLabel" scope="col" title="Time to reach this tool count">Time</th></tr></thead>
         <tbody id="rankRows"></tbody>
       </table>
       <p id="emptyRanks">Add a nickname to join this leaderboard.</p>
@@ -108,8 +110,11 @@
 </main>
 <div id="announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 <dialog id="dialog" class="dialog" aria-labelledby="dialogTitle"><div id="dialogContent"></div></dialog>
-<script src="decks.js"></script>
-<script src="players.js?v=47efb233"></script>
-<script src="game.js?v=c92f5d74"></script>
+<script src="decks.js?v=ceafbf30"></script>
+<script src="players.js?v=bcde579c"></script>
+<script src="lesson-data.js?v=83e16bce"></script>
+<script src="learning.js?v=80e365ff"></script>
+<script src="lesson-view.js?v=04f9b3b7"></script>
+<script src="game.js?v=590937bc"></script>
 </body>
 </html>

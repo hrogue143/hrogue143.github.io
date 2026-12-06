@@ -9,7 +9,6 @@ const MODES = {
 };
 const PROGRAMS = ['photoshop', 'illustrator', 'indesign', 'premiere'];
 const COUNT_BEAT_MS = 1000;
-const modeLabel = id => MODES[id].name + ' · ' + MODES[id].label;
 const storage = relayStorage;
 let soundOn = storage.get('sound', false) === true;
 let motionSetting = storage.get('reducedMotion', null);
@@ -19,6 +18,7 @@ let audio = null;
 let preferredMode = storage.get('difficulty', 'easy');
 if (!Object.hasOwn(MODES, preferredMode)) preferredMode = 'easy';
 let returnToPicker = false;
+let selectedApp = null;
 let playerMenuDraft = null;
 let round, dialogKind = '', pendingChange = null, drag = null, mutedClick = null;
 let anims = new Set();
@@ -161,16 +161,21 @@ function footerFor(app) {
 function renderLeaderboard() {
   if (!round) return;
   const mode = round.originMode, name = relayPlayers.name;
-  $('leaderContext').textContent = round.pack.name + ' · ' + MODES[mode].name;
+  const challenge=!!round.lesson, activity=relayLearning.activities[round.activity];
+  $('leaderContext').textContent = round.pack.name + ' · ' + (challenge?activity.name+' · ':'') + MODES[mode].name;
+  $('rankScoreLabel').textContent=challenge?'Accuracy':'Tools';
+  $('rankScoreLabel').title=challenge?'First-try accuracy in a completed round':'Most tools placed';
+  $('rankTimeLabel').title=challenge?'Active time':'Time to reach this tool count';
   $('playingAs').textContent = name || 'Guest';
   $('editPlayer').title = name ? 'Edit nickname or switch player' : 'Set nickname';
   $('leaderScope').textContent = (round.review ? 'Targeted practice is unranked' : 'Personal bests') + ' · ' + relayPlayers.scope;
-  const entries = relayPlayers.rankings(round.app, mode);
+  const entries = relayPlayers.rankings(round.app, challenge?round.activity+'-'+mode:mode);
   const scroll = $('rankScroll').scrollTop;
   const rows = entries.map((entry, index) => {
     const row = document.createElement('tr');
     if (entry.id === relayPlayers.id) row.setAttribute('aria-current', 'true');
-    for (const value of [index + 1, entry.name, entry.n, entry.n ? timeText(entry.seconds) : '—']) {
+    const score=challenge?(entry.total?Math.round(100*entry.n/entry.total)+'%':'—'):entry.n;
+    for (const value of [index + 1, entry.name, score, (entry.total || entry.n) ? timeText(entry.seconds) : '—']) {
       const cell = document.createElement('td');
       cell.textContent = value;
       row.append(cell);
@@ -183,7 +188,12 @@ function renderLeaderboard() {
   $('rankScroll').scrollTop = scroll;
 }
 function savePlacement() {
-  if (round.review || !round.placed.size) return false;
+  if (round.review) return false;
+  if (round.lesson) {
+    const l=round.lesson;
+    return l.completed && relayPlayers.record(round.app,round.activity+'-'+round.mode,l.earned,Math.floor(round.endedAt/1000),l.graded);
+  }
+  if (!round.placed.size) return false;
   return relayPlayers.record(round.app, round.mode, round.placed.size, round.lastPlacementSeconds);
 }
 function makeBoard() {
@@ -218,7 +228,7 @@ function makeBoard() {
   layoutTiles();drawFocus(null);updateCharges();drawClock(0);renderLeaderboard();
 }
 function layoutTiles() {
-  if(!round) return;
+  if(!round || round.lesson) return;
   const width=arena.clientWidth,height=arena.clientHeight;
   if(!width || !height) return;
   const dockW=dock.offsetWidth, outer=width<430?7:15, inner=width<430?9:18;
@@ -250,8 +260,10 @@ function startRound(app,mode,reviewIds=null,originMode=mode) {
   cancelDrag();
   if(modal.open) dismissDialog();
   stopAnimations();holds.clear();lastClock='';lastCharge='';
+  $('lessonArea').hidden=true;arena.hidden=false;$('hintCount').hidden=false;
+  $('progressLabel').textContent='Placed';$('hintLabel').textContent='Hint';
   const pack=TOOLBARS[app], active=new Set(reviewIds || pack.tools.map(t=>t.id));
-  round={app,mode,originMode,pack,active,review:!!reviewIds,byId:new Map(pack.tools.map(t=>[t.id,t])),
+  round={app,mode,originMode,activity:'rebuild',pack,active,review:!!reviewIds,byId:new Map(pack.tools.map(t=>[t.id,t])),
     bankOrder:shuffle([...active]),slotEls:new Map(),tileEls:new Map(),landings:new Map(),seeds:new Map(),
     placed:new Set(),hinted:new Set(),mistakes:new Set(),hints:3,charge:0,attempts:0,
     selected:null,focusId:null,phase:'show',since:now(),holdAt:now(),lastCount:'',warned:false,endedAt:0,lastPlacementSeconds:0,reason:''};
@@ -311,6 +323,7 @@ function tick() {
   if(round && !holds.size) {
     const age=currentAge();
     switch(round.phase) {
+      case 'quiz': drawLessonClock(age);break;
       case 'show':
         if(age>=(round.mode==='untimed'?4800:3000)) {phase('count');showCount('3','Study');}
         break;
@@ -602,7 +615,13 @@ function showGuide(fromPicker=false) {
   const about=s?'<details><summary>About this toolbar</summary><p>'+escapeText(s.pack.note)+'</p><p>Each slot represents one visible tool group. A small corner triangle marks a group with more tools in the Adobe application.</p><ul>'+sources+'</ul></details>':'';
   const leaderboardHelp='<details><summary>Players and leaderboard</summary><p>Add a nickname in Settings to join. Each program and difficulty has its own board. Players who place more tools rank higher. A tie goes to the player who reached that count sooner. Equal counts and times are listed alphabetically.</p><p>Personal bests update with each correct placement in a full-board round. Guest rounds and targeted practice are unranked. Choose New or returning player in Settings when you pass the game to someone else.</p></details>';
   const content='<ol class="guide-steps"><li><span><strong>Study the toolbar.</strong> Read the instructions in the game header. During 3 and 2, study the tools in their slots. They jump and scatter on 1. When GO appears, the clock starts and you can place tools immediately.</span></li><li><span><strong>Rebuild it.</strong> Drag a tool to its original slot, or tap the tool and then the slot. Tool focus shows its name, shortcut, and use.</span></li><li><span><strong>Use a hint.</strong> The Hint button in the toolbar header highlights a tool’s slot. You start with three hints. For every three unhinted placements, you earn one back if there’s room.</span></li></ol>'+leaderboardHelp+'<details><summary>Keyboard controls</summary><p>Tab to a tool. Browse tools with the arrow keys. Press Enter or Space to select one, use the arrows to reach a slot, and press Enter or Space to place it. Escape returns to the tools. H uses a hint. P pauses.</p></details>'+about+'<div class="modal-buttons">'+action('close',fromPicker?'Back to programs':'Back to game',true,true)+'</div>';
-  openDialog('guide',wrap('How to play',content));
+  const refs=s ? [...new Set(RELAY_GROUPS[s.app].flatMap(group=>group.source))].map(url=>{
+    const title=decodeURIComponent(url.split('/').pop().replace(/\.html$/,'').replace(/-/g,' '));
+    return '<li><a target="_blank" rel="noopener noreferrer" href="'+escapeText(url)+'">'+escapeText(title)+'</a></li>';
+  }).join('') : '';
+  const learningGuide='<details open><summary>Hidden Tools, Tool Match, and Mixed Review</summary><p>Open a marked toolbar group by clicking, holding, tapping, or pressing Enter. Choose the member for the task. To rebuild a flyout, select or drag its members into the tray and choose Check flyout.</p><p>In Tool Match, identify an icon, its name or use, and its default keyboard shortcut. Press the key or select it on screen. Shared-key questions name the tools together. P pauses outside a shortcut question. The Pause button always works.</p><p>Mixed Review chooses 10 questions for this program and player. It revisits missed steps individually. First-try accuracy determines rank in each activity and difficulty, with active time breaking ties. You can retry or show an answer, then practice missed steps after the round. Reading a solved step pauses the clock.</p></details>';
+  const sourceGuide='<details><summary>Activity references and photo credit</summary><ul>'+refs+'<li><a target="_blank" rel="noopener noreferrer" href="https://commons.wikimedia.org/wiki/File:Stop_sign_us.jpg">Stop sign photograph by Dori, public domain</a></li></ul></details>';
+  openDialog('guide',wrap('How to play',learningGuide+content.replace('<div class="modal-buttons">',sourceGuide+'<div class="modal-buttons">')));
 }
 function showPicker() {
   returnToPicker=false;
@@ -612,16 +631,17 @@ function showPicker() {
   }).join('');
   const close=round?'<button class="mini-button modal-close" aria-label="Back to game" data-act="close">'+icon('close')+'</button>':'';
   const player='<button type="button" class="picker-player" data-act="playerSettings">'+icon('player')+'<span>'+(relayPlayers.name?'Playing as '+escapeText(relayPlayers.name):'Set nickname')+'</span></button>';
-  const content='<section class="picker"><div class="picker-intro">'+close+'<h2 id="dialogTitle">Which program would you like to review?</h2><p>Study the toolbar, then put each tool back in place.</p></div><div class="program-grid">'+cards+'</div><div class="picker-footer"><div class="picker-context"><span class="current-difficulty">'+icon('timer')+'<span>'+modeLabel(preferredMode)+'</span></span>'+player+'</div><div><button class="utility" data-act="settings">'+icon('sliders')+'Settings</button><button class="utility" data-act="guide">'+icon('help')+'How to play</button></div></div></section>';
+  const content='<section class="picker"><div class="picker-intro">'+close+'<h2 id="dialogTitle">Which program would you like to review?</h2><p>Choose a program, then choose a review activity.</p></div><div class="program-grid">'+cards+'</div><div class="picker-footer"><div class="picker-context"><span class="current-difficulty">'+icon('timer')+'<span>'+MODES[preferredMode].name+'</span></span>'+player+'</div><div><button class="utility" data-act="settings">'+icon('sliders')+'Settings</button><button class="utility" data-act="guide">'+icon('help')+'How to play</button></div></div></section>';
   openDialog('picker',content,true);
 }
 function showSettings(fromPicker=false,focusNickname=false,draft=null) {
   returnToPicker=fromPicker;
   playerMenuDraft=null;
+  const forLessons=!!round?.lesson && !fromPicker;
   const active=draft?.mode ?? (fromPicker || !round ? preferredMode : round.originMode);
-  const levels=Object.entries(MODES).map(([id,m])=>'<label class="mode-choice"><input type="radio" name="difficulty" value="'+id+'" '+(id===active?'checked':'')+'><span><strong>'+m.name+'</strong><small>'+m.label+'</small></span></label>').join('');
+  const levels=Object.entries(MODES).map(([id,m])=>'<label class="mode-choice"><input type="radio" name="difficulty" value="'+id+'" '+(id===active?'checked':'')+'><span><strong>'+m.name+'</strong><small>'+(forLessons?({untimed:'3 choices',easy:'3 choices',medium:'4 choices',hard:'5 choices'}[id]):m.label)+'</small></span></label>').join('');
   const profile='<div class="profile-fields"><label for="nickname">Player nickname</label><input type="text" id="nickname" maxlength="20" autocomplete="off" placeholder="Guest"><button type="button" class="player-link" data-act="players" aria-haspopup="dialog">'+icon('player')+'New or returning player</button><p id="nicknameError" class="profile-error" role="alert" hidden></p></div>';
-  const content='<div class="settings-body">'+profile+'<fieldset class="levels"><legend>Difficulty</legend><div class="level-grid">'+levels+'</div></fieldset><div class="setting-row"><label for="sound"><strong>Sound effects</strong><small>Play cues for placement and the timer.</small></label><input class="switch" id="sound" type="checkbox"></div><div class="setting-row"><label for="motion"><strong>Reduce animation</strong><small>Skip tool movement during the scramble.</small></label><input class="switch" id="motion" type="checkbox"></div><p class="restart-note" id="settingsNote" hidden>Changing difficulty will start a new round.</p></div><div class="modal-buttons">'+action('close','Cancel')+action('applySettings','Save settings',true)+'</div>';
+  const content='<div class="settings-body">'+profile+'<fieldset class="levels"><legend>Difficulty</legend><p class="difficulty-guide">Rebuild uses time limits. Review activities use more choices and flyout challenges at higher levels.</p><div class="level-grid">'+levels+'</div></fieldset><div class="setting-row"><label for="sound"><strong>Sound effects</strong><small>Play cues for answers, placement, and the timer.</small></label><input class="switch" id="sound" type="checkbox"></div><div class="setting-row"><label for="motion"><strong>Reduce animation</strong><small>Skip tool movement during the scramble.</small></label><input class="switch" id="motion" type="checkbox"></div><p class="restart-note" id="settingsNote" hidden>Changing difficulty will start a new round.</p></div><div class="modal-buttons">'+action('close','Cancel')+action('applySettings','Save settings',true)+'</div>';
   openDialog('settings',wrap('Settings',content));
   $('nickname').value=draft?.name ?? relayPlayers.name;
   $('sound').checked=draft?.sound ?? soundOn;
@@ -676,10 +696,16 @@ function applySettings() {
   storage.set('sound',soundOn);storage.set('reducedMotion',motionSetting);storage.set('difficulty',mode);
   if(motionSetting)stopAnimations();
   if(soundOn && !wasSoundOn)beep('hint');
-  if(restart) {startRound(round.app,mode);return;}
+  if(restart) {beginActivity(round.app,mode,round.activity);return;}
   closeDialog();
 }
 function showPause() {
+  if (round.lesson) {
+    if (round.lesson.completed) {showLessonResults();return;}
+    const l=round.lesson;
+    const html='<p>'+escapeText(round.pack.name)+' · '+relayLearning.activities[round.activity].name+' · Question '+(l.index+1)+' of '+l.plan.length+'</p><div class="modal-buttons">'+action('close','Resume',true,true)+action('restart','Restart round')+'</div>';
+    openDialog('pause',wrap('Round paused',html,icon('pause')+'Toolbar Relay'));return;
+  }
   if(round.phase==='done'){showResults();return;}
   if(round.phase==='playing' && !holds.size && !mayPlay())return;
   const playing=round.phase==='playing';
@@ -687,21 +713,32 @@ function showPause() {
   openDialog('pause',wrap('Round paused',html,icon('pause')+'Toolbar Relay'));
 }
 
-function requestRound(app,mode,reviewIds=null,origin=mode) {
-  const change={app,mode,reviewIds,origin};
-  if(round && round.phase==='playing' && (round.attempts || round.hinted.size)) {
-    pendingChange=change;
-    const html='<p>Your current round has '+round.placed.size+' of '+round.active.size+' tools placed. Starting again clears this round’s progress.</p><div class="modal-buttons">'+action('confirmChange','Start round',true)+action('close','Keep playing',false,true)+'</div>';
+function beginActivity(app,mode,activity,review=null,origin=mode) {
+  if (activity==='rebuild') startRound(app,mode,review,origin);
+  else startLesson(app,mode,activity,review);
+}
+function requestRound(app,mode,reviewIds=null,origin=mode,activity='rebuild') {
+  const inProgress=round && (round.lesson ? round.phase==='quiz' && round.lesson.attempts>0 :
+    round.phase==='playing' && (round.attempts || round.hinted.size));
+  if(inProgress) {
+    pendingChange={app,mode,reviewIds,origin,activity};
+    const progress=round.lesson?'You are on question '+(round.lesson.index+1)+' of '+round.lesson.plan.length+'.':'You have placed '+round.placed.size+' of '+round.active.size+' tools.';
+    const html='<p>'+progress+' Starting a new round clears this round’s progress.</p><div class="modal-buttons">'+action('confirmChange','Start round',true)+action('close','Keep playing',false,true)+'</div>';
+    returnToPicker=false;
     openDialog('confirm',wrap('Start a new round?',html,icon('restart')+escapeText(TOOLBARS[app].name)+' · '+MODES[mode].name));
-  } else startRound(app,mode,reviewIds,origin);
+  } else beginActivity(app,mode,activity,reviewIds,origin);
+}
+function restartRound() {
+  requestRound(round.app,round.mode,round.review?(round.lesson?round.practice:[...round.active]):null,round.originMode,round.activity);
 }
 $('changeProgram').addEventListener('click',showPicker);
+$('activities').addEventListener('click',()=>showActivities(round.app));
 $('settings').addEventListener('click',()=>showSettings());
 $('editPlayer').addEventListener('click',()=>showSettings(false,true));
-$('hint').addEventListener('click',useHint);
+$('hint').addEventListener('click',()=>round?.lesson?lessonView.reveal():useHint());
 $('guide').addEventListener('click',()=>showGuide());
 $('pause').addEventListener('click',showPause);
-$('restart').addEventListener('click',()=>requestRound(round.app,round.mode,round.review?[...round.active]:null,round.originMode));
+$('restart').addEventListener('click',restartRound);
 modal.addEventListener('change',e=>{
   if(dialogKind==='settings' && e.target.name==='difficulty') updateSettingsAction(e.target.value);
   if(dialogKind==='players' && e.target.id==='playerSelect') {
@@ -724,11 +761,12 @@ modal.addEventListener('click',e=>{
     return;
   }
   const choice=e.target.closest('[data-program]');
-  if(choice) {
-    const app=choice.dataset.program;
-    if(round && round.phase!=='done' && app===round.app && preferredMode===(round.review?round.originMode:round.mode)) {closeDialog();return;}
-    requestRound(app,preferredMode);
-    return;
+  if(choice) {showActivities(choice.dataset.program);return;}
+  const activity=e.target.closest('[data-activity]');
+  if(activity) {
+    const id=activity.dataset.activity;
+    if (round && round.phase!=='done' && !round.review && round.app===selectedApp && round.activity===id && round.mode===preferredMode) {dismissDialog();return;}
+    requestRound(selectedApp,preferredMode,null,preferredMode,id);return;
   }
   const reference=e.target.closest('[data-review-tool]');
   if(reference){
@@ -747,7 +785,12 @@ modal.addEventListener('click',e=>{
     case 'changePlayer':switchPlayer();break;
     case 'guide':showGuide(true);break;
     case 'applySettings':applySettings();break;
-    case 'restart':requestRound(round.app,round.mode,round.review?[...round.active]:null,round.originMode);break;
+    case 'restart':restartRound();break;
+    case 'programs':showPicker();break;
+    case 'activities':showActivities(round.app);break;
+    case 'lessonReplay':startLesson(round.app,round.mode,round.activity);break;
+    case 'lessonPractice':startLesson(round.app,round.mode,round.activity,[...round.lesson.wrong.values()]);break;
+    case 'lessonMixed':startLesson(round.app,round.mode,'mixed');break;
     case 'finish':finish('Round finished');break;
     case 'results':showResults();break;
     case 'review':showReview(reviewTools().length>0);break;
@@ -755,13 +798,14 @@ modal.addEventListener('click',e=>{
     case 'reviewAll':showReview(false);break;
     case 'practice':{const ids=reviewTools().map(t=>t.id);if(ids.length)startRound(round.app,'untimed',ids,round.originMode);break;}
     case 'replay':startRound(round.app,round.originMode);break;
-    case 'confirmChange':{const c=pendingChange;if(c)startRound(c.app,c.mode,c.reviewIds,c.origin);break;}
+    case 'confirmChange':{const c=pendingChange;if(c)beginActivity(c.app,c.mode,c.activity,c.reviewIds,c.origin);break;}
   }
 });
 document.addEventListener('keydown',e=>{
   if(e.altKey||e.ctrlKey||e.metaKey||e.repeat)return;
   if(modal.open){if(e.key.toLowerCase()==='p' && dialogKind==='pause'){e.preventDefault();closeDialog();}return;}
   if(!round || /input|select|textarea/i.test(e.target.tagName))return;
+  if(round.lesson && !holds.size && lessonView.keyboard(e))return;
   const k=e.key.toLowerCase();
   if(k==='p'){e.preventDefault();showPause();}
   if(k==='h' && round.phase==='playing') {e.preventDefault();useHint();if(round.selected)focusTool(firstEmptySlot());}
@@ -778,5 +822,73 @@ window.addEventListener('storage',e=>{
 });
 if('ResizeObserver' in window)new ResizeObserver(()=>layoutTiles()).observe(arena);
 else window.addEventListener('resize',layoutTiles);
+function showActivities(app) {
+  selectedApp=app;
+  returnToPicker=false;
+  const p=TOOLBARS[app];
+  const cards=Object.entries(relayLearning.activities).map(([id,activity])=>{
+    const resume=round && !round.review && round.phase!=='done' && round.app===app && round.mode===preferredMode && round.activity===id;
+    return '<button type="button" class="activity-card" data-activity="'+id+'" '+(id==='rebuild'?'data-initial':'')+'><span class="activity-icon">'+icon(activity.icon)+'</span><span><strong>'+activity.name+'</strong><small>'+activity.description+'</small>'+(resume?'<em>Resume round</em>':'')+'</span></button>';
+  }).join('');
+  const buttons='<div class="modal-buttons">'+action('programs','Back to programs')+(round?action('close','Back to game'):'')+'</div>';
+  const title='<span class="app-chip" data-app="'+app+'">'+p.badge+'</span> '+escapeText(p.name)+' · '+MODES[preferredMode].name;
+  openDialog('activities',wrap('What would you like to practice?','<div class="activity-cards">'+cards+'</div>'+buttons,title,!!round),true);
+}
+function drawLessonClock(ms) {
+  const value=timeText(Math.floor(ms/1000));
+  if ($('clock').textContent!==value) $('clock').textContent=value;
+  $('clockLabel').textContent='Elapsed';
+}
+function startLesson(app,mode,activity,practice=null) {
+  const lesson=relayLearning.create(app,activity,mode,practice);
+  if(!lesson.plan.length)return;
+  cancelDrag();if(modal.open)dismissDialog();stopAnimations();holds.clear();
+  const pack=TOOLBARS[app];
+  round={app,mode,originMode:mode,activity,pack,review:!!practice,practice,lesson,endedAt:0};
+  phase('quiz');arena.removeAttribute('data-held');arena.hidden=true;$('lessonArea').hidden=false;
+  document.body.dataset.state='play';document.body.dataset.app=app;
+  $('boardBadge').dataset.app=app;$('boardBadge').textContent=pack.badge;
+  $('boardName').textContent=pack.name;$('preset').textContent=(practice?'Targeted practice':relayLearning.activities[activity].name)+' · '+MODES[mode].name;
+  $('progressLabel').textContent='Question';$('total').textContent=lesson.plan.length;
+  $('hintCount').hidden=true;$('hintLabel').textContent='Show answer';
+  $('hint').setAttribute('aria-label','Show answer for this step');$('hint').title='Show this answer and add the step to your practice list.';
+  $('clockBox').classList.remove('urgent');
+  const pause=$('pause');pause.innerHTML=icon('pause');pause.title='Pause round';pause.setAttribute('aria-label','Pause round');
+  drawLessonClock(0);renderLeaderboard();lessonView.render('#lessonPrompt');
+  if(window.scrollY>0)window.scrollTo(0,0);
+  if(document.hidden)hold('hidden',true);
+}
+function showLessonResults() {
+  const s=round.lesson, percentage=Math.round(s.earned*100/s.graded);
+  const stats='<div class="result-score">'+percentage+'<span>%</span></div><p>First-try accuracy</p><div class="result-stats"><div><strong>'+s.earned+' / '+s.graded+'</strong><small>Steps on first try</small></div><div><strong>'+timeText(Math.floor(round.endedAt/1000))+'</strong><small>Active time</small></div><div><strong>'+s.plan.length+'</strong><small>Questions</small></div></div>';
+  const details=s.wrong.size?'<details class="skills-review"><summary>Skills to revisit ('+s.wrong.size+')</summary><ul>'+[...s.wrong.values()].map(({id,part})=>'<li><strong>'+escapeText(s.cat.tools.get(id).name)+'</strong> · '+relayLearning.skills[part]+'</li>').join('')+'</ul></details>':'<p>You answered every step on the first try.</p>';
+  const buttons='<div class="modal-buttons">'+(s.wrong.size?action('lessonPractice','Practice missed skills',true,true):'')+action('lessonReplay','Play again',!s.wrong.size,!s.wrong.size)+(round.activity!=='mixed'?action('lessonMixed','Mixed Review'):'')+action('activities','Activities')+'</div>';
+  openDialog('lesson-results',wrap(s.practice?'Practice complete':'Round complete',stats+details+buttons,icon('flag')+escapeText(round.pack.name)+' · '+relayLearning.activities[round.activity].name));
+}
+const lessonView=createRelayLessonView({
+  area:$('lessonArea'),focus:$('focusBody'),escapeText,glyph,state:()=>round?.lesson,
+  update(instruction,message,solved){
+    const s=round.lesson;
+    $('placed').textContent=s.index+1;
+    $('hint').disabled=solved;
+    feedback(instruction,solved?'right':'study');
+  },
+  onAnswer(solved,reveal){
+    beep(reveal?'hint':solved?'good':'wrong');
+    if(solved)hold('explanation',true);
+  },
+  onNext(done){
+    if (!done) {hold('explanation',false);return;}
+    round.endedAt=currentAge();hold('explanation',false);phase('done');
+    drawLessonClock(round.endedAt);
+    $('hint').disabled=true;$('pause').innerHTML=icon('flag');$('pause').title='View results';$('pause').setAttribute('aria-label','View results');
+    feedback('Round complete. Your results are ready.','end');
+    $('lessonArea').innerHTML='<div class="lesson-finished"><span class="activity-icon">'+icon('flag')+'</span><h3>Round complete</h3><button type="button" class="primary-button" id="reopenResults">View results</button></div>';
+    $('reopenResults').addEventListener('click',showLessonResults);
+    $('focusBody').textContent=round.lesson.earned+' of '+round.lesson.graded+' steps correct on the first try.';
+    savePlacement();renderLeaderboard();beep('end');showLessonResults();
+  }
+});
+
 showPicker();requestAnimationFrame(tick);
 })();

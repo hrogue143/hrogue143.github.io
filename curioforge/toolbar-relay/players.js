@@ -46,7 +46,13 @@ const relayPlayers = (() => {
   const cleanName = value => typeof value === 'string'
     ? value.normalize('NFC').trim().replace(/\s+/g, ' ').slice(0, 20).trimEnd() : '';
   const compareNames = (a, b) => a.name.localeCompare(b.name, undefined, {sensitivity:'base'}) || a.id.localeCompare(b.id);
-  const compareScores = (a, b) => b.n - a.n || a.seconds - b.seconds;
+  function compareScores(a,b) {
+    if (a.total || b.total) {
+      if (!a.total || !b.total) return a.total ? -1 : 1;
+      return b.n*a.total - a.n*b.total || a.seconds-b.seconds;
+    }
+    return b.n-a.n || a.seconds-b.seconds;
+  }
   const writerId = newId();
   let activeId = relayStorage.get('player.active', null);
   if (typeof activeId !== 'string' || !/^[a-zA-Z0-9-]+$/.test(activeId)) {
@@ -88,7 +94,8 @@ const relayPlayers = (() => {
     for (const key of keys) {
       const id = key.slice(prefix.length).split('.')[0];
       const score = relayStorage.get(key, null);
-      if (!score || !Number.isSafeInteger(score.n) || score.n <= 0 ||
+      if (!score || !Number.isSafeInteger(score.n) || score.n < 0 || (!score.total && !score.n) ||
+          (score.total !== undefined && (!Number.isSafeInteger(score.total) || score.total<=0 || score.n>score.total)) ||
           !Number.isSafeInteger(score.seconds) || score.seconds < 0) continue;
       const previous = byPlayer.get(id);
       if (!previous || compareScores(score, previous) < 0) byPlayer.set(id, score);
@@ -100,9 +107,9 @@ const relayPlayers = (() => {
     return list().map(player => ({...player, ...(scores.get(player.id) || {n:0, seconds:0})}))
       .sort((a, b) => compareScores(a, b) || compareNames(a, b));
   }
-  function record(program, mode, n, seconds) {
-    if (!nameOf(activeId) || !n) return false;
-    const score = {n, seconds};
+  function record(program, mode, n, seconds, total) {
+    if (!nameOf(activeId) || (!n && !total)) return false;
+    const score = total ? {n, seconds, total} : {n, seconds};
     const previous = bests(program, mode, activeId).get(activeId);
     if (previous && compareScores(score, previous) >= 0) return false;
     // Each tab writes its own candidate so simultaneous rounds cannot overwrite a better score.
